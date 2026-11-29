@@ -4165,7 +4165,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         z: 1000
         visible: root.gen !== null
-        width: 340
+        width: 360
         height: genCol.implicitHeight + 28
         x: parent ? parent.width - width - 24 : 0
         y: parent ? parent.height - height - 96 : 0
@@ -4212,13 +4212,22 @@ ApplicationWindow {
                         color: t.text; font.pixelSize: 14; font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
-                    Text {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: root.gen === null ? "" : root.gen.skillName + " · " + root.providerLabel(root.gen.provider)
-                              + (genCard.failed ? "" : " · " + Math.floor(root.genSecs / 60) + ":" + ("0" + root.genSecs % 60).slice(-2))
-                        color: t.text2; font.pixelSize: 12
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
+                        spacing: 0
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.gen === null ? "" : root.gen.skillName + " · " + root.providerLabel(root.gen.provider)
+                            color: t.text2; font.pixelSize: 12
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                        }
+                        Text {   // never elided: the time is what you watch
+                            visible: !genCard.failed
+                            text: " · " + Math.floor(root.genSecs / 60) + ":" + ("0" + root.genSecs % 60).slice(-2)
+                            color: t.text2; font.pixelSize: 12
+                            font.features: { "tnum": 1 }
+                        }
                     }
                 }
                 IconButton {
