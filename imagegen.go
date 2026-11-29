@@ -497,11 +497,21 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 		}
 		refs = "Use these files as the reference images: " + strings.Join(paths, ", ") + ". "
 	}
-	cmd := exec.CommandContext(ctx, bin, "-p", agentPrompt(prompt, refs), "--output-format", "stream-json")
+	// The agent likes to review and redo its picture, which takes minutes.
+	// The first finished image step is the answer: take it and stop agy.
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	refs += "Call the image tool once; don't review, revise or regenerate the result. "
+	// a light model is plenty for calling the image tool, and much faster
+	model := envOr("WHATSUP_AGY_MODEL", "gemini-3.8-flash-low")
+	cmd := exec.CommandContext(run, bin, "-p", agentPrompt(prompt, refs), "--output-format", "stream-json", "--model", model)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("")
 	start := time.Now()
 	var conv, response, result string
+	var got []byte
+	home, _ := os.UserHomeDir()
+	brain := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
 	status("Starting Antigravity…")
 	err := runLines(cmd, func(line []byte) {
 		var ev struct {
@@ -530,10 +540,19 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 			conv = ev.ConversationID
 			status("Thinking…")
 		case "step_update":
-			if ev.Step.StepType == "subagent" && ev.Step.State == "ACTIVE" {
-				for _, s := range ev.Step.Subagent.Subagents {
-					if strings.Contains(s.TypeName, "image") {
-						status("Drawing…")
+			if ev.Step.StepType != "subagent" {
+				break
+			}
+			for _, s := range ev.Step.Subagent.Subagents {
+				if !strings.Contains(s.TypeName, "image") {
+					continue
+				}
+				if ev.Step.State == "ACTIVE" {
+					status("Drawing…")
+				} else if ev.Step.State == "DONE" && got == nil && conv != "" {
+					if b, err := newestImage(filepath.Join(brain, conv), start); err == nil {
+						got = b
+						stop()
 					}
 				}
 			}
@@ -547,12 +566,14 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if got != nil {
+		return got, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	if conv != "" {
-		home, _ := os.UserHomeDir()
-		if b, err := newestImage(filepath.Join(home, ".gemini", "antigravity-cli", "brain", conv), start); err == nil {
+		if b, err := newestImage(filepath.Join(brain, conv), start); err == nil {
 			return b, nil
 		}
 	}
