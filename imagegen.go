@@ -503,7 +503,7 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 	defer stop()
 	refs += "Call the image tool once; don't review, revise or regenerate the result. "
 	// a light model is plenty for calling the image tool, and much faster
-	model := envOr("WHATSUP_AGY_MODEL", "gemini-3.8-flash-low")
+	model := envOr("WHATSUP_AGY_MODEL", "gemini-4-hydrogen-low")
 	cmd := exec.CommandContext(run, bin, "-p", agentPrompt(prompt, refs), "--output-format", "stream-json", "--model", model)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("")
