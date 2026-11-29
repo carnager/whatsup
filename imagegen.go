@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -379,6 +380,39 @@ func newestImage(dir string, since time.Time) ([]byte, error) {
 	return os.ReadFile(best)
 }
 
+// watchFirstImage hands the first picture that shows up in dir to take,
+// once its size has stopped changing (so it is completely written).
+func watchFirstImage(ctx context.Context, dir string, since time.Time, take func([]byte)) {
+	t := time.NewTicker(300 * time.Millisecond)
+	defer t.Stop()
+	sizes := map[string]int64{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if e.IsDir() || !imageExts[strings.ToLower(filepath.Ext(e.Name()))] {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || !info.ModTime().After(since) || info.Size() == 0 {
+				continue
+			}
+			p := filepath.Join(dir, e.Name())
+			if sizes[p] == info.Size() {
+				if b, err := os.ReadFile(p); err == nil {
+					take(b)
+					return
+				}
+			}
+			sizes[p] = info.Size()
+		}
+	}
+}
+
 // runLines runs cmd and hands each stdout line to f; the error includes the
 // end of stderr.
 func runLines(cmd *exec.Cmd, f func(line []byte)) error {
@@ -497,8 +531,9 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 		}
 		refs = "Use these files as the reference images: " + strings.Join(paths, ", ") + ". "
 	}
-	// The agent likes to review and redo its picture, which takes minutes.
-	// The first finished image step is the answer: take it and stop agy.
+	// The agent's image helper likes to review and redo its picture, which
+	// doubles the time. The first finished picture is the answer: as soon
+	// as one is completely written, take it and stop agy.
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	refs += "Call the image tool once; don't review, revise or regenerate the result. "
@@ -509,7 +544,16 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 	cmd.Stdin = strings.NewReader("")
 	start := time.Now()
 	var conv, response, result string
+	var mu sync.Mutex
 	var got []byte
+	take := func(b []byte) {
+		mu.Lock()
+		if got == nil {
+			got = b
+		}
+		mu.Unlock()
+		stop()
+	}
 	home, _ := os.UserHomeDir()
 	brain := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
 	status("Starting Antigravity…")
@@ -539,6 +583,9 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 		case "init":
 			conv = ev.ConversationID
 			status("Thinking…")
+			if conv != "" {
+				go watchFirstImage(run, filepath.Join(brain, conv), start, take)
+			}
 		case "step_update":
 			if ev.Step.StepType != "subagent" {
 				break
@@ -549,10 +596,9 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 				}
 				if ev.Step.State == "ACTIVE" {
 					status("Drawing…")
-				} else if ev.Step.State == "DONE" && got == nil && conv != "" {
+				} else if ev.Step.State == "DONE" && conv != "" {
 					if b, err := newestImage(filepath.Join(brain, conv), start); err == nil {
-						got = b
-						stop()
+						take(b)
 					}
 				}
 			}
@@ -566,8 +612,11 @@ func generateAntigravity(ctx context.Context, prompt, dir string, images []strin
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if got != nil {
-		return got, nil
+	mu.Lock()
+	b := got
+	mu.Unlock()
+	if b != nil {
+		return b, nil
 	}
 	if err != nil {
 		return nil, err
