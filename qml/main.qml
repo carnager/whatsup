@@ -4307,7 +4307,7 @@ ApplicationWindow {
             pickSearch.forceActiveFocus()
         }
         function toggle(jid) {
-            var p = picked
+            var p = Object.assign({}, picked)   // a new object, or bindings don't see the change
             if (p[jid]) delete p[jid]; else p[jid] = true
             picked = p
             pickedCount = Object.keys(p).length
