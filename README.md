@@ -22,6 +22,13 @@ It links to your phone like WhatsApp Web does: scan the QR code under
 - Start a chat by typing a phone number into the search, in any common notation; numbers
   without a country code are taken as national to your own
 - `/np` sends what [Melody](https://github.com/carnager/melody-music) is playing
+- `/image` generates a picture from one of your image skills: a folder in `~/Skills` with a
+  `SKILL.md` (instructions) and reference images. It uses your ChatGPT or Google plan through
+  the [Codex](https://github.com/openai/codex) or Antigravity CLI if installed, or the OpenAI /
+  Gemini API with `OPENAI_API_KEY` / `GEMINI_API_KEY` (or `~/.config/whatsup/openai.key` /
+  `gemini.key`). It runs in the background with a small progress card
+- Pictures open full-window before sending, with crop, pencil, arrow, text and blur. Edits are
+  applied to the full-size picture when it is sent; blurred areas are destroyed, not covered
 - Native file dialogs through xdg-desktop-portal
 
 ## Install

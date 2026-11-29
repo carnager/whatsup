@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +71,8 @@ type App struct {
 	infoChat     string
 	infoLimits   map[string]int
 	muteAll      bool
+	edits        map[string]string // attachment url -> editor operations (JSON)
+	genCancel    func()
 	soundN       int
 	soundAt      time.Time
 
@@ -229,14 +232,88 @@ func (a *App) command(cmd, x, y, z string) {
 		}
 	case "sendFile": // x = file url, y = caption, z = reply id
 		p := localPath(x)
+		edits := a.edits[x]
+		delete(a.edits, x)
 		a.Status("Sending " + filepath.Base(p) + "…")
 		a.async("Send", func() error {
+			if edits != "" {
+				e, err := parseEdits(edits)
+				if err != nil {
+					return err
+				}
+				if !e.empty() {
+					if p, err = renderEdits(p, e, a.cacheDir); err != nil {
+						return err
+					}
+				}
+			}
 			err := a.wa.SendFile(chat, p, strings.TrimSpace(y), z)
 			if err == nil {
 				a.Status("")
 			}
 			return err
 		})
+	case "imageSkills": // -> imageSkills = {"skills": [...], "skill": last, "provider": last}
+		b, _ := json.Marshal(map[string]any{"skills": listImageSkills(), "dir": imageSkillsDir(), "providers": imageProviders(),
+			"skill": a.store.Setting("imageSkill"), "provider": a.store.Setting("imageProvider")})
+		a.set("imageSkills", string(b))
+	case "generateImage": // x = skill, y = provider, z = prompt -> imageResult = "url" or "!error"
+		a.store.SetSetting("imageSkill", x)
+		a.store.SetSetting("imageProvider", y)
+		if a.genCancel != nil {
+			a.genCancel()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		a.genCancel = cancel
+		go func() {
+			status := func(s string) {
+				if ctx.Err() == nil {
+					mainthread.Start(func() { a.set("genStatus", s) })
+				}
+			}
+			p, err := generateImage(ctx, x, y, strings.TrimSpace(z), filepath.Join(a.cacheDir, "generated"), status)
+			if ctx.Err() != nil {
+				return // cancelled: the overlay is already gone
+			}
+			r := ""
+			if err != nil {
+				r = "!" + err.Error()
+			} else {
+				r = qt.QUrl_FromLocalFile(p).ToString()
+			}
+			mainthread.Start(func() { a.set("imageResult", ""); a.set("imageResult", r) })
+		}()
+	case "cancelImage":
+		if a.genCancel != nil {
+			a.genCancel()
+			a.genCancel = nil
+		}
+	case "blurPreview": // x = picture url, y = "x,y,w,h" -> blurReady = "url\nrect\npatch url" (patch "" on failure)
+		var r []float64
+		for _, f := range strings.Split(y, ",") {
+			v, _ := strconv.ParseFloat(f, 64)
+			r = append(r, v)
+		}
+		if len(r) != 4 {
+			return
+		}
+		go func() {
+			out, err := blurPreview(localPath(x), r, filepath.Join(a.cacheDir, "blur"))
+			u := ""
+			if err == nil {
+				u = qt.QUrl_FromLocalFile(out).ToString()
+			}
+			mainthread.Start(func() { a.set("blurReady", x+"\n"+y+"\n"+u) })
+		}()
+	case "setEdits": // x = attachment url, y = editor operations ("" = none)
+		if a.edits == nil {
+			a.edits = map[string]string{}
+		}
+		if y == "" {
+			delete(a.edits, x)
+		} else {
+			a.edits[x] = y
+		}
 	case "attachFrame": // x = file url; reports "url\nframe url" ("" if none)
 		go func() {
 			frame := a.previews.AttachmentFrame(a.cacheDir, localPath(x))

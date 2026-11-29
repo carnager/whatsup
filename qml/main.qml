@@ -48,6 +48,35 @@ ApplicationWindow {
     property string pickedFiles: ""
     onPickedFilesChanged: if (pickedFiles !== "") addAttachments(pickedFiles.split("\n"))
     property string viewerReady: ""
+    property string imageSkills: ""                  // JSON from Go for the /image dialog
+    property string imageResult: ""                  // generated file url, or "!error"
+    property string blurReady: ""                    // "url\nx,y,w,h\npatch url" from Go
+    onBlurReadyChanged: {
+        var f = blurReady.split("\n")
+        if (f.length === 3 && f[2] !== "") { editor.patches[f[0] + "|" + f[1]] = f[2]; editor.rev++ }
+    }
+    property var gen: null                           // running generation {skill, skillName, provider, prompt, error}
+    property double genStart: 0
+    property int genSecs: 0
+    Timer { interval: 1000; repeat: true; running: root.gen !== null && root.gen.error === ""; onTriggered: root.genSecs = Math.round((Date.now() - root.genStart) / 1000) }
+    property string genStatus: ""                    // step reported by the CLI, if any
+    function providerLabel(id) {
+        return ({codex: "ChatGPT (Codex)", antigravity: "Gemini (Antigravity)", openai: "OpenAI API", google: "Gemini API"})[id] || id
+    }
+    function startGeneration(skill, skillName, provider, prompt) {
+        genStatus = ""
+        gen = {skill: skill, skillName: skillName, provider: provider, prompt: prompt, error: ""}
+        genStart = Date.now(); genSecs = 0
+        call("generateImage", skill, provider, prompt)
+    }
+    function cancelGeneration() { if (gen !== null && gen.error === "") call("cancelImage"); gen = null }
+    onImageResultChanged: {
+        if (imageResult === "" || gen === null) return
+        if (imageResult.charAt(0) === "!") { gen = Object.assign({}, gen, {error: imageResult.substring(1)}); return }
+        gen = null
+        addAttachments([imageResult])
+    }
+    onAttachmentsChanged: if (attachments.length === 0 && editor.opened) editor.close()
     // link preview for the message being typed
     property string composerLink: ""                 // JSON from Go
     readonly property var cLink: composerLink !== "" ? JSON.parse(composerLink) : null
@@ -232,6 +261,16 @@ ApplicationWindow {
         zoomout: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>',
         volume: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
         volumeoff: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
+        crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+        pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+        arrow: '<path d="M13 5H19V11"/><path d="M19 5L5 19"/>',
+        text: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>',
+        blur: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+        undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+        redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
+        plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+        reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+        sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
         appwindow: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>'
     })
     // icon for an attachment, from its file name
@@ -482,8 +521,14 @@ ApplicationWindow {
             list.push(u)
             if (fileIcon(u) === "video" && attachFrames[u] === undefined) call("attachFrame", u)
         }
+        var first = -1
+        for (var j = attachments.length; j < list.length; j++)
+            if (first < 0 && fileIcon(list[j]) === "image") first = j
+        var start = attachments.length
         attachments = list
-        composer.forceActiveFocus()
+        if (editor.opened) editor.select(start)
+        else if (first >= 0) editor.openAt(first)
+        else composer.forceActiveFocus()
     }
     function fileName(u) { var s = decodeURIComponent(u.toString()); return s.substring(s.lastIndexOf("/") + 1) }
     function insertEmoji(e) {
@@ -498,6 +543,12 @@ ApplicationWindow {
             if (text !== "") call("edit", editId, text)
             composer.text = ""
             cancelCompose()
+            return
+        }
+        var img = text.match(/^\/image(?:\s+([\s\S]*))?$/i)
+        if (img && attachments.length === 0) {
+            imageDialog.openWith(img[1] || "")
+            composer.text = ""
             return
         }
         if (attachments.length > 0) {
@@ -3079,6 +3130,1156 @@ ApplicationWindow {
                 background: Rectangle { radius: 18; color: delChatCancel.hovered ? t.hover : t.field }
                 contentItem: Text { text: "Cancel"; color: t.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 onClicked: deleteChatDialog.close()
+            }
+        }
+    }
+
+    // ---- /image: pick a skill and provider, then the prompt
+    Popup {
+        id: imageDialog
+        property var skills: []
+        property string dir: ""
+        property string skill: ""
+        property var providers: []
+        property string provider: ""
+        function openWith(prompt) {
+            imagePrompt.text = prompt
+            root.call("imageSkills")
+            open()
+            imagePrompt.forceActiveFocus()
+            imagePrompt.cursorPosition = imagePrompt.length
+        }
+        function load(json) {
+            var d = JSON.parse(json)
+            skills = d.skills || []
+            dir = d.dir
+            var ids = skills.map(function (s) { return s.id })
+            if (ids.indexOf(skill) < 0) skill = ids.indexOf(d.skill) >= 0 ? d.skill : (ids.length > 0 ? ids[0] : "")
+            providers = d.providers || []
+            var pids = providers.map(function (p) { return p.id })
+            if (pids.indexOf(provider) < 0) provider = pids.indexOf(d.provider) >= 0 ? d.provider : (pids.length > 0 ? pids[0] : "")
+        }
+        function skillName(id) {
+            for (var i = 0; i < skills.length; i++) if (skills[i].id === id) return skills[i].name
+            return id
+        }
+        function generate() {
+            if (skill === "" || provider === "" || imagePrompt.text.trim() === "") return
+            root.startGeneration(skill, skillName(skill), provider, imagePrompt.text)
+            close()
+        }
+        Connections {
+            target: root
+            function onImageSkillsChanged() { if (root.imageSkills !== "") imageDialog.load(root.imageSkills) }
+        }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(480, root.width - 32)
+        modal: true
+        padding: 0
+        background: Rectangle { radius: 16; color: t.raised; border.width: 1; border.color: t.line }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.5) }
+        onClosed: if (!editor.opened) composer.forceActiveFocus()
+
+        contentItem: ColumnLayout {
+            spacing: 0
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 60
+                Layout.leftMargin: 10
+                Layout.rightMargin: 16
+                IconButton { iconName: "x"; onClicked: imageDialog.close() }
+                Text { Layout.fillWidth: true; text: "Generate image"; color: t.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                visible: imageDialog.skills.length === 0
+                text: "No skills yet. Add a folder with a SKILL.md and reference images to " + imageDialog.dir + "."
+                wrapMode: Text.WordWrap
+                color: t.text2
+                font.pixelSize: 14
+                bottomPadding: 20
+            }
+
+            Text { visible: imageDialog.skills.length > 0; Layout.leftMargin: 20; text: "Skill"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+            Flow {
+                visible: imageDialog.skills.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                spacing: 6
+                Repeater {
+                    model: imageDialog.skills
+                    Chip {
+                        required property var modelData
+                        text: modelData.name
+                        active: imageDialog.skill === modelData.id
+                        onClicked: imageDialog.skill = modelData.id
+                        ToolTip.visible: hovered && modelData.description !== ""
+                        ToolTip.text: modelData.description
+                        ToolTip.delay: 500
+                    }
+                }
+            }
+
+            Text { visible: imageDialog.skills.length > 0; Layout.leftMargin: 20; Layout.topMargin: 14; text: "Provider"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+            Flow {
+                visible: imageDialog.skills.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                spacing: 6
+                Repeater {
+                    model: imageDialog.providers
+                    Chip {
+                        required property var modelData
+                        text: modelData.label
+                        active: imageDialog.provider === modelData.id
+                        onClicked: imageDialog.provider = modelData.id
+                    }
+                }
+            }
+            Text {
+                visible: imageDialog.skills.length > 0 && imageDialog.providers.length === 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                text: "Nothing to generate with: install the Codex or Antigravity CLI (uses your ChatGPT or Google plan), or set OPENAI_API_KEY / GEMINI_API_KEY."
+                wrapMode: Text.WordWrap
+                color: t.text2
+                font.pixelSize: 13
+            }
+
+            Rectangle {
+                visible: imageDialog.skills.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                Layout.topMargin: 16
+                Layout.preferredHeight: Math.min(160, Math.max(84, imagePrompt.implicitHeight))
+                radius: 12
+                color: t.dark ? t.bg : t.field
+                border.width: imagePrompt.activeFocus ? 1 : 0
+                border.color: t.accent
+                ScrollView {
+                    anchors.fill: parent
+                    TextArea {
+                        id: imagePrompt
+                        placeholderText: "What should the image show?"
+                        placeholderTextColor: t.text3
+                        color: t.text
+                        selectionColor: t.accent
+                        selectedTextColor: t.accentFg
+                        wrapMode: TextArea.Wrap
+                        font.pixelSize: 14
+                        background: null
+                        padding: 12
+                        selectByMouse: true
+                        Keys.onReturnPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else imageDialog.generate() }
+                        Keys.onEnterPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else imageDialog.generate() }
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: imageDialog.skills.length > 0
+                Layout.fillWidth: true
+                Layout.margins: 16
+                Layout.leftMargin: 20
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    text: root.gen !== null && root.gen.error === "" ? "Another image is still generating; this one replaces it." : ""
+                    color: t.text3
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+                AbstractButton {
+                    id: genBtn
+                    readonly property bool ready: imageDialog.skill !== "" && imageDialog.provider !== "" && imagePrompt.text.trim() !== ""
+                    implicitWidth: 110; implicitHeight: 36
+                    hoverEnabled: true
+                    enabled: ready
+                    background: Rectangle { radius: 18; color: genBtn.ready ? (genBtn.hovered ? Qt.lighter(t.accent, 1.1) : t.accent) : t.field }
+                    contentItem: Text { text: "Generate"; color: genBtn.ready ? t.accentFg : t.text3; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    onClicked: imageDialog.generate()
+                }
+            }
+        }
+    }
+
+    // ---- attachment editor: pictures maximized, with crop, pencil, arrow, text and blur.
+    // Edits are kept as operations in image pixels; Go applies them to the
+    // full-size picture when it is sent (editimage.go mirrors the drawing).
+    FontMetrics { id: editFm; font.family: "Sans"; font.bold: true; font.pixelSize: 100 }
+    Popup {
+        id: editor
+        parent: Overlay.overlay
+        x: 0; y: 0
+        width: root.width; height: root.height
+        modal: true
+        dim: false
+        focus: true
+        padding: 0
+        closePolicy: Popup.NoAutoClose
+        background: Rectangle { color: Qt.rgba(0.03, 0.04, 0.05, 0.97) }
+
+        readonly property color ink: "#eef1f4"
+        readonly property color ink2: "#9aa5b1"
+        readonly property color chrome: Qt.rgba(1, 1, 1, 0.08)
+        readonly property color chromeHover: Qt.rgba(1, 1, 1, 0.14)
+        readonly property var swatches: ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#af52de", "#ffffff", "#000000"]
+
+        property int cur: 0
+        readonly property string url: cur >= 0 && cur < root.attachments.length ? root.attachments[cur] : ""
+        readonly property string kind: url !== "" ? root.fileIcon(url) : ""
+        readonly property bool isPicture: kind === "image" && base.status !== Image.Error
+        readonly property bool editable: kind === "image" && !/\.(gif|svg)$/i.test(url) && base.status === Image.Ready
+        property string tool: ""          // crop | pen | arrow | text | blur
+        property color color: swatches[0]
+        property int sizeIx: 1
+        property var edits: ({})          // url -> {crop: [x,y,w,h] | null, ops: [...]}
+        property var patches: ({})        // "url|x,y,w,h" -> blurred patch from Go
+        property var undoStack: ({})
+        property var redoStack: ({})
+        property int rev: 0
+        readonly property var ed: { rev; return edits[url] || ({crop: null, ops: []}) }
+        readonly property real natW: base.implicitWidth
+        readonly property real natH: base.implicitHeight
+        readonly property real unit: Math.max(natW, natH) / 400
+        readonly property real strokeW: unit * [1.2, 2.4, 4.8][sizeIx]
+        readonly property real textS: unit * [7, 11, 17][sizeIx]
+        readonly property real block: Math.max(4, Math.round(Math.max(natW, natH) / 40))
+        property var cropLive: null       // crop rect while the crop tool is open
+        readonly property var view: tool === "crop" || !ed.crop ? [0, 0, natW, natH] : ed.crop
+        readonly property real s: natW > 0 && edStage.width > 0 ? Math.min(edStage.width / view[2], edStage.height / view[3], 2) : 1
+        readonly property bool canUndo: { rev; return (undoStack[url] || []).length > 0 }
+        readonly property bool canRedo: { rev; return (redoStack[url] || []).length > 0 }
+
+        function openAt(i) {
+            cur = i
+            if (!opened) {
+                tool = ""
+                caption.text = composer.text
+                open()
+            }
+            caption.forceActiveFocus()
+        }
+        function setTool(name) {
+            commitText()
+            tool = tool === name ? "" : name
+            cropLive = tool === "crop" ? (ed.crop ? ed.crop.slice() : [0, 0, natW, natH]) : null
+            stageFocus.forceActiveFocus()
+        }
+        function setColor(c) { color = c; if (textIn.visible) textIn.col = c.toString() }
+        function setSize(i) { sizeIx = i; if (textIn.visible) textIn.size = textS }
+        function mutate(f) {
+            var before = JSON.stringify(ed)
+            var u = undoStack[url] || []
+            u.push(before)
+            undoStack[url] = u
+            redoStack[url] = []
+            var e = JSON.parse(before)
+            f(e)
+            edits[url] = e
+            rev++
+        }
+        function step(from, to) {
+            commitText()
+            var a = from[url]
+            if (!a || a.length === 0) return
+            var b = to[url] || []
+            b.push(JSON.stringify(ed))
+            to[url] = b
+            edits[url] = JSON.parse(a.pop())
+            if (tool === "crop") cropLive = ed.crop ? ed.crop.slice() : [0, 0, natW, natH]
+            rev++
+        }
+        function undo() { step(undoStack, redoStack) }
+        function redo() { step(redoStack, undoStack) }
+        function select(i) { commitText(); cur = i; if (tool === "crop") cropLive = ed.crop ? ed.crop.slice() : [0, 0, natW, natH] }
+        function remove(i) {
+            commitText()
+            var l = root.attachments.slice()
+            l.splice(i, 1)
+            if (cur >= l.length) cur = Math.max(0, l.length - 1)
+            root.attachments = l
+        }
+        function discard() { textIn.visible = false; root.attachments = []; close() }
+        function send() {
+            commitText()
+            for (var i = 0; i < root.attachments.length; i++) {
+                var e = edits[root.attachments[i]]
+                if (e && (e.crop || e.ops.length > 0)) root.call("setEdits", root.attachments[i], JSON.stringify(e))
+            }
+            composer.text = caption.text
+            root.send()
+            close()
+        }
+        onClosed: {
+            edits = ({}); undoStack = ({}); redoStack = ({}); patches = ({}); rev++
+            tool = ""; cropLive = null
+            composer.forceActiveFocus()
+        }
+
+        // ---- drawing, shared by both canvases
+        function arrowGeo(p, w) {
+            var dx = p[2] - p[0], dy = p[3] - p[1]
+            var l = Math.max(Math.hypot(dx, dy), 0.001)
+            var ux = dx / l, uy = dy / l
+            var hl = Math.min(w * 4.5, l * 0.6), hw = hl * 0.6
+            var bx = p[2] - ux * hl, by = p[3] - uy * hl
+            return {line: [p[0], p[1], p[2] - ux * hl * 0.8, p[3] - uy * hl * 0.8],
+                    head: [p[2], p[3], bx - uy * hw, by + ux * hw, bx + uy * hw, by - ux * hw]}
+        }
+        function outlineFor(c) {
+            var q = Qt.color(c)
+            return 0.299 * q.r + 0.587 * q.g + 0.114 * q.b > 140 / 255 ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.67)"
+        }
+        function textMetrics(size) {
+            var px = Math.max(1, Math.round(size))
+            return {px: px, ascent: editFm.ascent * px / 100, line: editFm.lineSpacing * px / 100}
+        }
+        function drawOp(ctx, op, dx, dy) {
+            ctx.lineCap = "round"
+            ctx.lineJoin = "round"
+            if (op.t === "pen") {
+                ctx.lineWidth = op.w
+                ctx.strokeStyle = op.c
+                ctx.beginPath()
+                ctx.moveTo(op.p[0], op.p[1])
+                if (op.p.length === 2) ctx.lineTo(op.p[0] + 0.01, op.p[1])
+                for (var i = 2; i + 1 < op.p.length; i += 2) ctx.lineTo(op.p[i], op.p[i + 1])
+                ctx.stroke()
+            } else if (op.t === "arrow") {
+                var g = arrowGeo(op.p, op.w)
+                ctx.strokeStyle = op.c
+                ctx.fillStyle = op.c
+                ctx.lineWidth = op.w
+                ctx.beginPath()
+                ctx.moveTo(g.line[0], g.line[1])
+                ctx.lineTo(g.line[2], g.line[3])
+                ctx.stroke()
+                ctx.lineWidth = op.w * 0.5
+                ctx.beginPath()
+                ctx.moveTo(g.head[0], g.head[1])
+                ctx.lineTo(g.head[2], g.head[3])
+                ctx.lineTo(g.head[4], g.head[5])
+                ctx.closePath()
+                ctx.stroke()
+                ctx.fill()
+            } else if (op.t === "text") {
+                var m = textMetrics(op.s)
+                var lines = op.text.split("\n")
+                ctx.font = "bold " + m.px + "px Sans"
+                ctx.lineWidth = op.s / 7
+                ctx.strokeStyle = outlineFor(op.c)
+                ctx.fillStyle = op.c
+                var w = 0
+                for (var j = 0; j < lines.length; j++) {
+                    var x = op.p[0] + (dx || 0), y = op.p[1] + (dy || 0) + m.ascent + j * m.line
+                    ctx.strokeText(lines[j], x, y)
+                    ctx.fillText(lines[j], x, y)
+                    w = Math.max(w, ctx.measureText(lines[j]).width)
+                }
+                return [op.p[0], op.p[1], w, lines.length * m.line]
+            }
+            return null
+        }
+
+        // ---- text tool
+        function textHit(x, y) {
+            var ops = ed.ops
+            var pad = 6 / s
+            for (var i = ops.length - 1; i >= 0; i--) {
+                var b = drawn.bounds[i]
+                if (ops[i].t === "text" && b && x >= b[0] - pad && x <= b[0] + b[2] + pad && y >= b[1] - pad && y <= b[1] + b[3] + pad)
+                    return i
+            }
+            return -1
+        }
+        function startText(x, y, i) {
+            if (i >= 0) {
+                var op = ed.ops[i]
+                textIn.index = i
+                textIn.ix = op.p[0]; textIn.iy = op.p[1]
+                textIn.size = op.s; textIn.col = op.c
+                textIn.text = op.text
+            } else {
+                textIn.index = -1
+                textIn.size = textS
+                textIn.ix = x; textIn.iy = y - textMetrics(textS).line / 2
+                textIn.col = color.toString()
+                textIn.text = ""
+            }
+            drawn.skip = i
+            textIn.visible = true
+            textIn.forceActiveFocus()
+            textIn.cursorPosition = textIn.length
+        }
+        function commitText() {
+            if (!textIn.visible) return
+            var txt = textIn.text.replace(/\s+$/, "")
+            var i = textIn.index
+            var op = {t: "text", c: textIn.col, s: textIn.size, p: [textIn.ix, textIn.iy], text: txt}
+            textIn.visible = false
+            drawn.skip = -1
+            if (i >= 0) {
+                var old = ed.ops[i]
+                if (txt === "") mutate(function (e) { e.ops.splice(i, 1) })
+                else if (old.text !== txt || old.c !== op.c || old.s !== op.s) mutate(function (e) { e.ops[i] = op })
+                else drawn.requestPaint()
+            } else if (txt !== "") {
+                mutate(function (e) { e.ops.push(op) })
+            }
+            stageFocus.forceActiveFocus()
+        }
+        function cancelText() { textIn.visible = false; drawn.skip = -1; drawn.requestPaint(); stageFocus.forceActiveFocus() }
+
+        Shortcut { sequences: [StandardKey.Undo]; enabled: editor.opened && !caption.activeFocus && !textIn.visible; onActivated: editor.undo() }
+        Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; enabled: editor.opened && !caption.activeFocus && !textIn.visible; onActivated: editor.redo() }
+        Shortcut {
+            sequence: "Escape"
+            enabled: editor.opened
+            onActivated: {
+                if (textIn.visible) editor.cancelText()
+                else if (editor.tool !== "") editor.setTool(editor.tool)
+                else editor.discard()
+            }
+        }
+
+        // A blurred piece of the picture, rendered by Go with the same code
+        // that blurs the picture when it is sent, so the preview is exact.
+        component BlurPatch: Item {
+            id: bp
+            required property var modelData
+            readonly property string key: editor.url + "|" + modelData.p.join(",")
+            readonly property string patch: { editor.rev; return editor.patches[key] || "" }
+            x: modelData.p[0] * editor.s
+            y: modelData.p[1] * editor.s
+            width: modelData.p[2] * editor.s
+            height: modelData.p[3] * editor.s
+            Component.onCompleted: if (patch === "") root.call("blurPreview", editor.url, modelData.p.join(","))
+            Rectangle { anchors.fill: parent; visible: bpImg.status !== Image.Ready; color: Qt.rgba(0.5, 0.5, 0.5, 0.9) }
+            Image { id: bpImg; anchors.fill: parent; source: bp.patch; smooth: true; cache: false }
+        }
+
+        component EdTool: AbstractButton {
+            id: tb
+            property string iconName: ""
+            property bool active: false
+            property string tip: ""
+            implicitWidth: 40; implicitHeight: 40
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            opacity: enabled ? 1 : 0.35
+            ToolTip.visible: tip !== "" && hovered
+            ToolTip.text: tip
+            ToolTip.delay: 500
+            background: Rectangle {
+                radius: 20
+                color: tb.active ? t.accent : (tb.hovered ? editor.chromeHover : "transparent")
+            }
+            contentItem: Item { Icon { anchors.centerIn: parent; name: tb.iconName; size: 20; tint: tb.active ? "white" : editor.ink } }
+        }
+
+        contentItem: Item {
+            FocusScope { id: stageFocus; focus: true }
+
+            // ---- top bar
+            Item {
+                id: topBar
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                height: 60
+                Row {
+                    anchors.left: parent.left; anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 10
+                    EdTool { iconName: "x"; tip: "Discard"; onClicked: editor.discard() }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Send to " + root.currentName
+                        color: editor.ink2; font.pixelSize: 14
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        width: Math.min(implicitWidth, Math.max(0, topBar.width / 2 - tools.width / 2 - 80))
+                    }
+                }
+                Row {
+                    id: tools
+                    anchors.centerIn: parent
+                    spacing: 4
+                    enabled: editor.editable
+                    EdTool { iconName: "crop"; tip: "Crop"; active: editor.tool === "crop"; onClicked: editor.setTool("crop") }
+                    EdTool { iconName: "pencil"; tip: "Draw"; active: editor.tool === "pen"; onClicked: editor.setTool("pen") }
+                    EdTool { iconName: "arrow"; tip: "Arrow"; active: editor.tool === "arrow"; onClicked: editor.setTool("arrow") }
+                    EdTool { iconName: "text"; tip: "Text"; active: editor.tool === "text"; onClicked: editor.setTool("text") }
+                    EdTool { iconName: "blur"; tip: "Blur"; active: editor.tool === "blur"; onClicked: editor.setTool("blur") }
+                }
+                Row {
+                    anchors.right: parent.right; anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    EdTool { iconName: "undo"; tip: "Undo (Ctrl+Z)"; enabled: editor.canUndo; onClicked: editor.undo() }
+                    EdTool { iconName: "redo"; tip: "Redo (Ctrl+Shift+Z)"; enabled: editor.canRedo; onClicked: editor.redo() }
+                }
+            }
+
+            // ---- tool options
+            Item {
+                id: optBar
+                anchors.top: topBar.bottom
+                anchors.left: parent.left; anchors.right: parent.right
+                height: 40
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    visible: editor.tool === "pen" || editor.tool === "arrow" || editor.tool === "text"
+                    Repeater {
+                        model: editor.swatches
+                        AbstractButton {
+                            id: sw
+                            required property string modelData
+                            readonly property bool active: Qt.colorEqual(editor.color, modelData)
+                            implicitWidth: 28; implicitHeight: 28
+                            hoverEnabled: true
+                            focusPolicy: Qt.NoFocus
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: editor.setColor(modelData)
+                            background: Rectangle {
+                                radius: 14
+                                color: "transparent"
+                                border.width: sw.active ? 2 : 0
+                                border.color: editor.ink
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: sw.active || sw.hovered ? 20 : 18; height: width; radius: width / 2
+                                    color: sw.modelData
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.3)
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { width: 1; height: 22; color: editor.chromeHover; anchors.verticalCenter: parent.verticalCenter }
+                    Repeater {
+                        model: 3
+                        AbstractButton {
+                            id: sz
+                            required property int index
+                            implicitWidth: 30; implicitHeight: 30
+                            hoverEnabled: true
+                            focusPolicy: Qt.NoFocus
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: editor.setSize(index)
+                            background: Rectangle {
+                                radius: 15
+                                color: editor.sizeIx === sz.index ? editor.chromeHover : (sz.hovered ? editor.chrome : "transparent")
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: [6, 10, 16][sz.index]; height: width; radius: width / 2
+                                    color: editor.ink
+                                }
+                            }
+                        }
+                    }
+                }
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    visible: editor.tool === "crop"
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Drag the corners or edges"; color: editor.ink2; font.pixelSize: 13 }
+                    AbstractButton {
+                        id: cropReset
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: 30; implicitWidth: crText.implicitWidth + 28
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: editor.ed.crop !== null
+                        opacity: enabled ? 1 : 0.4
+                        background: Rectangle { radius: 15; color: cropReset.hovered ? editor.chromeHover : editor.chrome }
+                        contentItem: Text { id: crText; text: "Reset"; color: editor.ink; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: { editor.mutate(function (e) { e.crop = null }); editor.cropLive = [0, 0, editor.natW, editor.natH] }
+                    }
+                    AbstractButton {
+                        id: cropDone
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: 30; implicitWidth: cdText.implicitWidth + 28
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        background: Rectangle { radius: 15; color: cropDone.hovered ? Qt.lighter(t.accent, 1.1) : t.accent }
+                        contentItem: Text { id: cdText; text: "Done"; color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: editor.setTool("crop")
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: editor.tool === "blur"
+                    text: "Drag over what should be hidden"
+                    color: editor.ink2; font.pixelSize: 13
+                }
+            }
+
+            // ---- the picture
+            Item {
+                id: edStage
+                anchors.top: optBar.bottom
+                anchors.bottom: bottomBar.top
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.margins: 20
+
+                BusyIndicator {
+                    anchors.centerIn: parent
+                    running: editor.kind === "image" && base.status === Image.Loading
+                    visible: running
+                }
+
+                Item {
+                    id: viewport
+                    visible: editor.isPicture
+                    width: editor.view[2] * editor.s
+                    height: editor.view[3] * editor.s
+                    anchors.centerIn: parent
+                    clip: true
+
+                    Item {
+                        id: edPage
+                        x: -editor.view[0] * editor.s
+                        y: -editor.view[1] * editor.s
+                        width: editor.natW * editor.s
+                        height: editor.natH * editor.s
+
+                        Image {
+                            id: base
+                            anchors.fill: parent
+                            source: editor.kind === "image" ? editor.url : ""
+                            autoTransform: true
+                            asynchronous: true
+                            mipmap: true
+                            smooth: true
+                        }
+                        Repeater {
+                            model: { editor.rev; return editor.ed.ops.filter(function (o) { return o.t === "blur" }) }
+                            BlurPatch {}
+                        }
+                        Canvas {
+                            id: drawn
+                            anchors.fill: parent
+                            property int skip: -1        // text being edited
+                            property int moving: -1      // text being dragged
+                            property real mdx: 0
+                            property real mdy: 0
+                            property var bounds: []
+                            readonly property var deps: [editor.rev, editor.s, editor.url, editor.natW]
+                            onDepsChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.reset()
+                                ctx.scale(editor.s, editor.s)
+                                var ops = editor.ed.ops, b = []
+                                for (var i = 0; i < ops.length; i++) {
+                                    if (i === skip || ops[i].t === "blur") continue
+                                    b[i] = editor.drawOp(ctx, ops[i], i === moving ? mdx : 0, i === moving ? mdy : 0)
+                                }
+                                bounds = b
+                            }
+                        }
+                        Canvas {
+                            id: live
+                            anchors.fill: parent
+                            property var op: null
+                            onOpChanged: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.reset()
+                                if (!op) return
+                                ctx.scale(editor.s, editor.s)
+                                if (op.t === "blur") {
+                                    ctx.fillStyle = "rgba(128,128,128,0.55)"
+                                    ctx.fillRect(op.p[0], op.p[1], op.p[2], op.p[3])
+                                    ctx.lineWidth = 1.5 / editor.s
+                                    ctx.strokeStyle = "rgba(255,255,255,0.9)"
+                                    ctx.strokeRect(op.p[0], op.p[1], op.p[2], op.p[3])
+                                } else editor.drawOp(ctx, op)
+                            }
+                        }
+
+                        // crop frame
+                        Item {
+                            id: cropFrame
+                            visible: editor.tool === "crop" && editor.cropLive !== null
+                            anchors.fill: parent
+                            readonly property var r: editor.cropLive || [0, 0, 0, 0]
+                            readonly property real cx: r[0] * editor.s
+                            readonly property real cy: r[1] * editor.s
+                            readonly property real cw: r[2] * editor.s
+                            readonly property real ch: r[3] * editor.s
+                            readonly property color shade: Qt.rgba(0, 0, 0, 0.6)
+                            Rectangle { x: 0; y: 0; width: parent.width; height: cropFrame.cy; color: cropFrame.shade }
+                            Rectangle { x: 0; y: cropFrame.cy + cropFrame.ch; width: parent.width; height: parent.height - y; color: cropFrame.shade }
+                            Rectangle { x: 0; y: cropFrame.cy; width: cropFrame.cx; height: cropFrame.ch; color: cropFrame.shade }
+                            Rectangle { x: cropFrame.cx + cropFrame.cw; y: cropFrame.cy; width: parent.width - x; height: cropFrame.ch; color: cropFrame.shade }
+                            Rectangle {
+                                x: cropFrame.cx; y: cropFrame.cy; width: cropFrame.cw; height: cropFrame.ch
+                                color: "transparent"
+                                border.width: 1.5
+                                border.color: "white"
+                                // rule of thirds while dragging
+                                Repeater {
+                                    model: input.cropMode !== "" ? 2 : 0
+                                    Rectangle { required property int index; x: (index + 1) * parent.width / 3; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.45) }
+                                }
+                                Repeater {
+                                    model: input.cropMode !== "" ? 2 : 0
+                                    Rectangle { required property int index; y: (index + 1) * parent.height / 3; height: 1; width: parent.width; color: Qt.rgba(1, 1, 1, 0.45) }
+                                }
+                                Repeater {
+                                    model: 4
+                                    Rectangle {
+                                        required property int index
+                                        width: 14; height: 14; radius: 3
+                                        color: "white"
+                                        x: (index % 2 === 0 ? 0 : parent.width) - 7
+                                        y: (index < 2 ? 0 : parent.height) - 7
+                                    }
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: input
+                            anchors.fill: parent
+                            enabled: editor.editable && editor.tool !== ""
+                            hoverEnabled: true
+                            preventStealing: true
+                            property real sx: 0
+                            property real sy: 0
+                            property bool moved: false
+                            property int textDrag: -1
+                            property string cropMode: ""
+                            property var cropStart: null
+                            property string hoverMode: ""
+
+                            function cropHit(x, y) {
+                                var r = editor.cropLive, g = 14 / editor.s
+                                var l = Math.abs(x - r[0]) < g, rt = Math.abs(x - (r[0] + r[2])) < g
+                                var tp = Math.abs(y - r[1]) < g, bt = Math.abs(y - (r[1] + r[3])) < g
+                                var inX = x > r[0] - g && x < r[0] + r[2] + g, inY = y > r[1] - g && y < r[1] + r[3] + g
+                                var m = ""
+                                if (tp && inX) m += "t"
+                                if (bt && inX) m += "b"
+                                if (l && inY) m += "l"
+                                if (rt && inY) m += "r"
+                                if (m === "" && x > r[0] && x < r[0] + r[2] && y > r[1] && y < r[1] + r[3]) m = "move"
+                                return m
+                            }
+                            cursorShape: {
+                                if (editor.tool === "crop") {
+                                    var m = cropMode || hoverMode
+                                    if (m === "move") return Qt.SizeAllCursor
+                                    if (m === "tl" || m === "br") return Qt.SizeFDiagCursor
+                                    if (m === "tr" || m === "bl") return Qt.SizeBDiagCursor
+                                    if (m === "t" || m === "b") return Qt.SizeVerCursor
+                                    if (m === "l" || m === "r") return Qt.SizeHorCursor
+                                    return Qt.ArrowCursor
+                                }
+                                if (editor.tool === "text") return hoverMode === "text" ? Qt.SizeAllCursor : Qt.IBeamCursor
+                                return Qt.CrossCursor
+                            }
+                            onPositionChanged: (m) => {
+                                var x = m.x / editor.s, y = m.y / editor.s
+                                if (!pressed) {
+                                    hoverMode = editor.tool === "crop" ? cropHit(x, y)
+                                              : editor.tool === "text" && editor.textHit(x, y) >= 0 ? "text" : ""
+                                    return
+                                }
+                                var dx = x - sx, dy = y - sy
+                                if (Math.hypot(dx, dy) * editor.s > 3) moved = true
+                                var op = live.op
+                                if (editor.tool === "pen" && op) {
+                                    var n = op.p.length
+                                    if (Math.hypot(x - op.p[n - 2], y - op.p[n - 1]) * editor.s >= 1.5) { op.p.push(x, y); live.requestPaint() }
+                                } else if (editor.tool === "arrow" && op) {
+                                    op.p[2] = x; op.p[3] = y
+                                    live.requestPaint()
+                                } else if (editor.tool === "blur" && op) {
+                                    var cx = Math.max(0, Math.min(editor.natW, x)), cy = Math.max(0, Math.min(editor.natH, y))
+                                    live.op = {t: "blur", p: [Math.min(sx, cx), Math.min(sy, cy), Math.abs(cx - sx), Math.abs(cy - sy)]}
+                                } else if (editor.tool === "text" && textDrag >= 0 && moved) {
+                                    drawn.moving = textDrag; drawn.mdx = dx; drawn.mdy = dy
+                                    drawn.requestPaint()
+                                } else if (editor.tool === "crop" && cropMode !== "") {
+                                    var r0 = cropStart, W = editor.natW, H = editor.natH, minS = Math.max(16, 40 / editor.s)
+                                    var L = r0[0], T = r0[1], R = r0[0] + r0[2], B = r0[1] + r0[3]
+                                    if (cropMode === "move") {
+                                        var ddx = Math.max(-L, Math.min(W - R, dx)), ddy = Math.max(-T, Math.min(H - B, dy))
+                                        L += ddx; R += ddx; T += ddy; B += ddy
+                                    } else {
+                                        if (cropMode.indexOf("l") >= 0) L = Math.max(0, Math.min(R - minS, L + dx))
+                                        if (cropMode.indexOf("r") >= 0) R = Math.min(W, Math.max(L + minS, R + dx))
+                                        if (cropMode.indexOf("t") >= 0) T = Math.max(0, Math.min(B - minS, T + dy))
+                                        if (cropMode.indexOf("b") >= 0) B = Math.min(H, Math.max(T + minS, B + dy))
+                                    }
+                                    editor.cropLive = [L, T, R - L, B - T]
+                                }
+                            }
+                            onPressed: (m) => {
+                                var x = m.x / editor.s, y = m.y / editor.s
+                                sx = x; sy = y; moved = false
+                                if (editor.tool !== "text") stageFocus.forceActiveFocus()
+                                if (editor.tool === "pen") live.op = {t: "pen", c: editor.color.toString(), w: editor.strokeW, p: [x, y]}
+                                else if (editor.tool === "arrow") live.op = {t: "arrow", c: editor.color.toString(), w: editor.strokeW, p: [x, y, x, y]}
+                                else if (editor.tool === "blur") live.op = {t: "blur", p: [x, y, 0, 0]}
+                                else if (editor.tool === "crop") { cropMode = cropHit(x, y); cropStart = editor.cropLive.slice() }
+                                else if (editor.tool === "text") {
+                                    if (textIn.visible) { editor.commitText(); textDrag = -2; return }
+                                    textDrag = editor.textHit(x, y)
+                                }
+                            }
+                            onReleased: (m) => {
+                                var op = live.op
+                                live.op = null
+                                if (editor.tool === "pen" && op) editor.mutate(function (e) { e.ops.push(op) })
+                                else if (editor.tool === "arrow" && op && Math.hypot(op.p[2] - op.p[0], op.p[3] - op.p[1]) * editor.s > 6)
+                                    editor.mutate(function (e) { e.ops.push(op) })
+                                else if (editor.tool === "blur" && op && op.p[2] * editor.s > 4 && op.p[3] * editor.s > 4) {
+                                    op.p = op.p.map(Math.round)
+                                    editor.mutate(function (e) { e.ops.push(op) })
+                                } else if (editor.tool === "crop" && cropMode !== "") {
+                                    cropMode = ""
+                                    var r = editor.cropLive.map(Math.round)
+                                    var full = r[0] <= 0 && r[1] <= 0 && r[2] >= editor.natW && r[3] >= editor.natH
+                                    var was = JSON.stringify(editor.ed.crop)
+                                    var now = full ? null : r
+                                    if (JSON.stringify(now) !== was) editor.mutate(function (e) { e.crop = now })
+                                } else if (editor.tool === "text") {
+                                    var i = textDrag
+                                    textDrag = -1
+                                    drawn.moving = -1
+                                    if (i === -2) return
+                                    if (i >= 0 && moved) {
+                                        var dx = m.x / editor.s - sx, dy = m.y / editor.s - sy
+                                        editor.mutate(function (e) { e.ops[i].p = [e.ops[i].p[0] + dx, e.ops[i].p[1] + dy] })
+                                    } else editor.startText(sx, sy, i)
+                                }
+                            }
+                            onCanceled: { live.op = null; cropMode = ""; textDrag = -1; drawn.moving = -1; drawn.requestPaint() }
+                        }
+
+                        TextArea {
+                            id: textIn
+                            property int index: -1
+                            property real ix: 0
+                            property real iy: 0
+                            property real size: 20
+                            property string col: "#ffffff"
+                            visible: false
+                            x: ix * editor.s
+                            y: iy * editor.s
+                            padding: 0
+                            leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
+                            background: Rectangle {
+                                x: -6; y: -4
+                                width: parent.width + 12; height: parent.height + 8
+                                radius: 6
+                                color: Qt.rgba(0, 0, 0, 0.25)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.6)
+                            }
+                            font.family: "Sans"
+                            font.bold: true
+                            font.pixelSize: Math.max(1, Math.round(Math.round(size) * editor.s))
+                            color: col
+                            selectionColor: t.accent
+                            selectedTextColor: "white"
+                            wrapMode: TextEdit.NoWrap
+                            selectByMouse: true
+                            implicitWidth: Math.max(contentWidth + 2, font.pixelSize * 0.6)
+                            placeholderText: ""
+                            Keys.onReturnPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else editor.commitText() }
+                            Keys.onEnterPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else editor.commitText() }
+                            Keys.onEscapePressed: editor.cancelText()
+                        }
+                    }
+                }
+
+                // things that can't be drawn on: video still or a file card
+                Column {
+                    anchors.centerIn: parent
+                    visible: editor.url !== "" && !editor.isPicture
+                    spacing: 14
+                    Item {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        readonly property string frame: root.attachFrames[editor.url] || ""
+                        width: frame !== "" ? Math.min(edStage.width, edStage.height * 16 / 9) : 96
+                        height: frame !== "" ? edStage.height - 60 : 96
+                        Image {
+                            anchors.fill: parent
+                            visible: parent.frame !== ""
+                            source: parent.frame
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                        }
+                        Rectangle {
+                            visible: parent.frame === ""
+                            anchors.fill: parent
+                            radius: 20
+                            color: editor.chrome
+                            Icon { anchors.centerIn: parent; name: editor.kind; size: 44; tint: editor.ink2 }
+                        }
+                        Rectangle {
+                            visible: parent.frame !== "" && editor.kind === "video"
+                            anchors.centerIn: parent
+                            width: 64; height: 64; radius: 32
+                            color: Qt.rgba(0, 0, 0, 0.6)
+                            Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 3; name: "play"; size: 28; tint: "white" }
+                        }
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: root.fileName(editor.url)
+                        color: editor.ink2; font.pixelSize: 14
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        width: Math.min(implicitWidth, edStage.width)
+                    }
+                }
+            }
+
+            // ---- attachments strip, caption and send
+            Column {
+                id: bottomBar
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.bottomMargin: 18
+                spacing: 14
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 8
+                    Repeater {
+                        model: root.attachments
+                        Rectangle {
+                            id: th
+                            required property string modelData
+                            required property int index
+                            readonly property string type: root.fileIcon(modelData)
+                            width: 58; height: 58; radius: 10
+                            color: editor.chrome
+                            border.width: editor.cur === index ? 2 : 0
+                            border.color: t.accent
+                            Icon { anchors.centerIn: parent; visible: thImg.status !== Image.Ready; name: th.type; size: 22; tint: editor.ink2 }
+                            Image {
+                                id: thImg
+                                anchors.fill: parent
+                                anchors.margins: editor.cur === th.index ? 3 : 0
+                                source: th.type === "image" ? th.modelData : (root.attachFrames[th.modelData] || "")
+                                sourceSize.height: 116
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                autoTransform: true
+                                layer.enabled: true
+                                layer.smooth: true
+                            }
+                            HoverHandler { id: thHover }
+                            TapHandler { onTapped: editor.select(th.index) }
+                            Rectangle {
+                                visible: thHover.hovered
+                                anchors.right: parent.right; anchors.top: parent.top
+                                anchors.margins: -6
+                                width: 22; height: 22; radius: 11
+                                color: thx.hovered ? "#000" : Qt.rgba(0, 0, 0, 0.75)
+                                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
+                                Icon { anchors.centerIn: parent; name: "x"; size: 12; tint: "white" }
+                                HoverHandler { id: thx; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: editor.remove(th.index) }
+                            }
+                        }
+                    }
+                    AbstractButton {
+                        id: addMore
+                        width: 58; height: 58
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Add files"
+                        ToolTip.delay: 500
+                        background: Rectangle { radius: 10; color: "transparent"; border.width: 1.5; border.color: addMore.hovered ? editor.ink : editor.ink2 }
+                        contentItem: Item { Icon { anchors.centerIn: parent; name: "plus"; size: 22; tint: addMore.hovered ? editor.ink : editor.ink2 } }
+                        onClicked: root.pickFiles()
+                    }
+                }
+
+                RowLayout {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(720, parent.width - 40)
+                    spacing: 10
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 46
+                        radius: 23
+                        color: Qt.rgba(1, 1, 1, 0.09)
+                        border.width: caption.activeFocus ? 1 : 0
+                        border.color: t.accent
+                        TextField {
+                            id: caption
+                            anchors.fill: parent
+                            anchors.leftMargin: 18; anchors.rightMargin: 18
+                            placeholderText: "Add a caption…"
+                            placeholderTextColor: editor.ink2
+                            color: editor.ink
+                            selectionColor: t.accent
+                            selectedTextColor: "white"
+                            font.pixelSize: 15
+                            background: null
+                            verticalAlignment: TextInput.AlignVCenter
+                            Keys.onReturnPressed: editor.send()
+                            Keys.onEnterPressed: editor.send()
+                        }
+                    }
+                    AbstractButton {
+                        id: edSend
+                        Layout.preferredWidth: 46; Layout.preferredHeight: 46
+                        hoverEnabled: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: root.attachments.length > 0 && root.loggedIn
+                        opacity: enabled ? 1 : 0.5
+                        ToolTip.visible: hovered
+                        ToolTip.text: root.attachments.length > 1 ? "Send " + root.attachments.length + " files" : "Send"
+                        ToolTip.delay: 500
+                        background: Rectangle { radius: 23; color: edSend.hovered ? Qt.lighter(t.accent, 1.1) : t.accent }
+                        contentItem: Item { Icon { anchors.centerIn: parent; name: "send"; size: 20; tint: "white" } }
+                        onClicked: editor.send()
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- image generation progress
+    Rectangle {
+        id: genCard
+        parent: Overlay.overlay
+        z: 1000
+        visible: root.gen !== null
+        width: 340
+        height: genCol.implicitHeight + 28
+        x: parent ? parent.width - width - 24 : 0
+        y: parent ? parent.height - height - 96 : 0
+        radius: 14
+        color: t.raised
+        border.width: 1
+        border.color: t.line
+        layer.enabled: false
+        readonly property bool failed: root.gen !== null && root.gen.error !== ""
+
+        ColumnLayout {
+            id: genCol
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Rectangle {
+                    Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                    radius: 17
+                    color: genCard.failed ? Qt.rgba(t.danger.r, t.danger.g, t.danger.b, 0.15) : t.accentSoft
+                    Icon {
+                        id: genIcon
+                        anchors.centerIn: parent
+                        name: genCard.failed ? "info" : "sparkles"
+                        size: 18
+                        tint: genCard.failed ? t.danger : t.accent
+                        SequentialAnimation on opacity {
+                            running: genCard.visible && !genCard.failed
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                            onStopped: genIcon.opacity = 1
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: genCard.failed ? "Image generation failed" : (root.genStatus !== "" ? root.genStatus : "Generating image…")
+                        color: t.text; font.pixelSize: 14; font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.gen === null ? "" : root.gen.skillName + " · " + root.providerLabel(root.gen.provider)
+                              + (genCard.failed ? "" : " · " + Math.floor(root.genSecs / 60) + ":" + ("0" + root.genSecs % 60).slice(-2))
+                        color: t.text2; font.pixelSize: 12
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+                }
+                IconButton {
+                    iconName: "x"; size: 30; iconSize: 16
+                    tip: genCard.failed ? "Dismiss" : "Cancel"
+                    onClicked: root.cancelGeneration()
+                }
+            }
+            // indeterminate bar: neither API reports progress
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 4
+                visible: !genCard.failed
+                radius: 2
+                color: t.field
+                clip: true
+                Rectangle {
+                    id: genBar
+                    width: parent.width * 0.35
+                    height: parent.height
+                    radius: 2
+                    color: t.accent
+                    NumberAnimation on x {
+                        running: genCard.visible && !genCard.failed
+                        from: -genBar.width; to: genBar.parent.width
+                        duration: 1400
+                        loops: Animation.Infinite
+                        easing.type: Easing.InOutQuad
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: genCard.failed
+                text: root.gen !== null ? root.gen.error : ""
+                color: t.text2; font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+            }
+            Row {
+                visible: genCard.failed
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                AbstractButton {
+                    id: genEdit
+                    implicitHeight: 30; implicitWidth: geText.implicitWidth + 28
+                    hoverEnabled: true
+                    background: Rectangle { radius: 15; color: genEdit.hovered ? t.hover : t.field }
+                    contentItem: Text { id: geText; text: "Edit prompt"; color: t.text; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    onClicked: { var g = root.gen; root.gen = null; imageDialog.skill = g.skill; imageDialog.provider = g.provider; imageDialog.openWith(g.prompt) }
+                }
+                AbstractButton {
+                    id: genRetry
+                    implicitHeight: 30; implicitWidth: grText.implicitWidth + 28
+                    hoverEnabled: true
+                    background: Rectangle { radius: 15; color: genRetry.hovered ? Qt.lighter(t.accent, 1.1) : t.accent }
+                    contentItem: Text { id: grText; text: "Try again"; color: t.accentFg; font.pixelSize: 13; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    onClicked: { var g = root.gen; root.startGeneration(g.skill, g.skillName, g.provider, g.prompt) }
+                }
             }
         }
     }
