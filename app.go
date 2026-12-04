@@ -224,6 +224,18 @@ func (a *App) command(cmd, x, y, z string) {
 	case "draft": // x = chat, y = text for the chat list, z = composer state (JSON, "" = none)
 		a.store.SetDraft(x, strings.TrimSpace(y), z)
 		a.markDirty("*drafts") // chat list only
+	case "find": // x = text to find in the open chat -> findResults (JSON, newest first)
+		hits := []FindHit{}
+		if q := strings.TrimSpace(x); q != "" && a.current != "" {
+			hits = append(hits, a.store.Find(a.current, q, 1000)...)
+		}
+		b, _ := json.Marshal(hits)
+		a.set("findResults", string(b))
+	case "reveal": // x = depth: load at least that many of the newest messages
+		if n, err := strconv.Atoi(x); err == nil && n > a.msgs.Len() {
+			a.limit = n + pageSize/2
+			a.refreshMessages()
+		}
 	case "switcher": // x = query -> switcherItems (JSON)
 		a.refreshSwitcher(x)
 	case "send":

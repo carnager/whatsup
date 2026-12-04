@@ -603,3 +603,40 @@ func (s *MsgStore) Drafts() (texts, data map[string]string) {
 	}
 	return
 }
+
+// FindHit is a message matching a search, with its position counted from
+// the newest message (1 = newest), so the UI knows how far back to load.
+type FindHit struct {
+	ID    string `json:"id"`
+	Depth int    `json:"depth"`
+}
+
+// Find returns the messages of a chat whose text contains q (case
+// insensitive, markup ignored), newest first.
+func (s *MsgStore) Find(chat, q string, limit int) []FindHit {
+	q = strings.ToLower(q)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT id, text, deleted FROM messages WHERE chat = ? ORDER BY ts DESC, rowid DESC`, chat)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []FindHit
+	depth := 0
+	for rows.Next() {
+		var id, text string
+		var deleted bool
+		if rows.Scan(&id, &text, &deleted) != nil {
+			continue
+		}
+		depth++
+		if !deleted && text != "" && strings.Contains(strings.ToLower(stripMarkup(text)), q) {
+			out = append(out, FindHit{id, depth})
+			if len(out) == limit {
+				break
+			}
+		}
+	}
+	return out
+}

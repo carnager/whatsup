@@ -30,6 +30,26 @@ ApplicationWindow {
     property bool muteAll: false
     property bool pageLayout: true      // messages as a page (else bubbles)
     property string switcherItems: "[]" // quick switcher results (JSON, from Go)
+    // find in chat (Ctrl+F): hits newest first, each {id, depth}
+    property bool findOpen: false
+    property string findResults: "[]"
+    readonly property var findHits: JSON.parse(findResults)
+    property int findIdx: 0
+    property string findId: ""          // the hit being shown, highlighted while the bar is open
+    onFindResultsChanged: { findIdx = 0; Qt.callLater(findGo) }   // not inside the Go call that set it
+    function openFind() { findOpen = true; findField.forceActiveFocus(); findField.selectAll(); if (findField.text !== "") call("find", findField.text) }
+    function closeFind() { findOpen = false; findId = ""; findResults = "[]"; composer.forceActiveFocus() }
+    function findStep(d) {   // d = +1 older, -1 newer
+        if (findHits.length === 0) return
+        findIdx = (findIdx + d + findHits.length) % findHits.length
+        findGo()
+    }
+    function findGo() {
+        var h = findHits[findIdx]
+        if (!h) { findId = ""; return }
+        if (h.depth > messageModel.rowCount()) call("reveal", "" + h.depth)
+        Qt.callLater(function() { findId = h.id; jumpTo(h.id) })
+    }
     property string messageSound: ""
     property int soundRequest: 0
     property string statusText: ""
@@ -160,6 +180,7 @@ ApplicationWindow {
         cancelCompose(); attachments = []; composer.text = ""
         draftJid = currentJid
         loadDraft(currentJid)
+        if (findOpen) { findOpen = false; findId = ""; findResults = "[]" }
         msgList.scrollToEnd()
         if (currentJid !== "" && !search.activeFocus) composer.forceActiveFocus()
         if (currentJid === "") infoOpen = false
@@ -258,6 +279,7 @@ ApplicationWindow {
         download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
         open: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
         down: '<path d="m6 9 6 6 6-6"/>',
+        up: '<path d="m18 15-6-6-6 6"/>',
         file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
         edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
         chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
@@ -506,6 +528,11 @@ ApplicationWindow {
         sequence: "Ctrl+K"
         enabled: root.loggedIn && !editor.opened && !viewer.opened
         onActivated: switcher.opened ? switcher.close() : switcher.open()
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: root.currentJid !== "" && !editor.opened && !viewer.opened && !switcher.opened
+        onActivated: root.openFind()
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: { if (draftJid !== "") saveDraft(draftJid); Qt.quit() } }
     Shortcut { sequence: "Alt+Down"; onActivated: chatList.step(1) }
@@ -1062,6 +1089,12 @@ ApplicationWindow {
                         Icon { visible: root.currentMuted; name: "mute"; size: 16; tint: t.text3; anchors.verticalCenter: parent.verticalCenter }
                         Item { width: 6; height: 1; visible: root.currentMuted }
                         IconButton {
+                            iconName: "search"
+                            tip: "Search in chat (Ctrl+F)"
+                            tint: root.findOpen ? t.accent : t.text2
+                            onClicked: root.findOpen ? root.closeFind() : root.openFind()
+                        }
+                        IconButton {
                             iconName: "info"
                             tip: root.currentJid.endsWith("@g.us") ? "Group info" : "Contact info"
                             tint: root.infoOpen ? t.accent : t.text2
@@ -1072,6 +1105,62 @@ ApplicationWindow {
                             tip: "Chat options"
                             onClicked: chatMenu.openFor(root.currentJid, root.currentPinned, root.currentMuted, root.currentArchived, 0)
                         }
+                    }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: t.line }
+                }
+
+                // ---- find in chat
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: root.findOpen ? 52 : 0
+                    visible: root.findOpen
+                    color: t.panel
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 16; anchors.rightMargin: 10
+                        spacing: 6
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 36
+                            radius: 8
+                            color: t.field
+                            border.width: findField.activeFocus ? 1.5 : 0
+                            border.color: t.accent
+                            Icon { id: findIcon; x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 16; tint: t.text3 }
+                            TextField {
+                                id: findField
+                                anchors.left: findIcon.right; anchors.leftMargin: 4
+                                anchors.right: findCount.left; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                placeholderText: "Search in this chat"
+                                placeholderTextColor: t.text3
+                                color: t.text
+                                selectionColor: t.accent
+                                selectedTextColor: t.accentFg
+                                font.pixelSize: 14
+                                background: null
+                                onTextChanged: findTimer.restart()
+                                Keys.onReturnPressed: (e) => root.findStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)
+                                Keys.onEnterPressed: (e) => root.findStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)
+                                Keys.onUpPressed: root.findStep(1)
+                                Keys.onDownPressed: root.findStep(-1)
+                                Keys.onEscapePressed: root.closeFind()
+                                Timer { id: findTimer; interval: 200; onTriggered: root.call("find", findField.text) }
+                            }
+                            Text {
+                                id: findCount
+                                anchors.right: parent.right; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: findField.text.trim() !== ""
+                                text: root.findHits.length === 0 ? "No matches"
+                                    : (root.findIdx + 1) + " of " + root.findHits.length + (root.findHits.length >= 1000 ? "+" : "")
+                                color: root.findHits.length === 0 ? t.danger : t.text3
+                                font.pixelSize: 12
+                            }
+                        }
+                        IconButton { iconName: "up"; tip: "Older (Enter)"; enabled: root.findHits.length > 1; opacity: enabled ? 1 : 0.4; onClicked: root.findStep(1) }
+                        IconButton { iconName: "down"; tip: "Newer (Shift+Enter)"; enabled: root.findHits.length > 1; opacity: enabled ? 1 : 0.4; onClicked: root.findStep(-1) }
+                        IconButton { iconName: "x"; tip: "Close (Esc)"; onClicked: root.closeFind() }
                     }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: t.line }
                 }
@@ -1245,7 +1334,7 @@ ApplicationWindow {
                                     visible: msg.page
                                     anchors.fill: parent
                                     anchors.topMargin: msg.first ? -6 : 0
-                                    color: root.flashId === msg.msgId ? t.accentSoft : msg.fromMe ? t.ownTint : "transparent"
+                                    color: root.flashId === msg.msgId || root.findId === msg.msgId ? t.accentSoft : msg.fromMe ? t.ownTint : "transparent"
                                     Rectangle { anchors.fill: parent; color: t.text; opacity: bubbleHover.hovered ? 0.035 : 0 }
                                 }
                                 // page layout: one column at the right edge with each message's ticks
@@ -1285,7 +1374,7 @@ ApplicationWindow {
                                     height: content.height + 2 * pad - (msg.sticker || msg.page ? 0 : 2)
                                     radius: 14
                                     color: msg.sticker || msg.page ? "transparent" : (msg.fromMe ? t.outBubble : t.raised)
-                                    border.width: root.flashId === msg.msgId && !msg.page ? 2 : 0
+                                    border.width: (root.flashId === msg.msgId || root.findId === msg.msgId) && !msg.page ? 2 : 0
                                     border.color: t.accent
 
                                     // the corner pointing at the sender is sharp on the first bubble of a run
