@@ -1188,13 +1188,15 @@ ApplicationWindow {
                                     color: root.flashId === msg.msgId ? t.accentSoft : msg.fromMe ? t.ownTint : "transparent"
                                     Rectangle { anchors.fill: parent; color: t.text; opacity: bubbleHover.hovered ? 0.035 : 0 }
                                 }
-                                // page layout: time of follow-up lines on hover, ticks of own messages
+                                // page layout: one column at the right edge with each message's ticks
+                                // (and its time on hover), level with its first line
                                 Row {
-                                    visible: msg.page && !msg.first
-                                    anchors.right: bubble.left; anchors.rightMargin: 10
-                                    y: bubble.y + 2
-                                    spacing: 2
-                                    Text { visible: !msg.first && bubbleHover.hovered; text: msg.time; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                                    visible: msg.page
+                                    anchors.right: parent.right; anchors.rightMargin: 58
+                                    y: bubble.y + content.y + (runHead.visible ? runHead.height + content.spacing : 0)
+                                       + (fwdLabel.visible ? fwdLabel.height + content.spacing : 0) + 2
+                                    spacing: 4
+                                    Text { visible: bubbleHover.hovered; text: msg.time; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
                                     Icon {
                                         visible: msg.fromMe && !msg.deleted
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1280,12 +1282,6 @@ ApplicationWindow {
                                                 width: Math.min(implicitWidth, msg.maxW - 60)
                                             }
                                             Text { text: msg.time; color: t.text3; font.pixelSize: 12; anchors.baseline: parent.children[0].baseline }
-                                            Icon {
-                                                visible: msg.fromMe && !msg.deleted
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                name: msg.status === 0 ? "check" : "checks"; size: 14
-                                                tint: msg.status === 2 ? t.read : t.text3
-                                            }
                                         }
 
                                         Row {
@@ -1744,8 +1740,8 @@ ApplicationWindow {
                                     IconButton {
                                         visible: bubbleHover.hovered && !msg.deleted
                                         anchors.top: parent.top
-                                        anchors.topMargin: 2
                                         x: msg.page ? row.width - bubble.x - width - 20 : msg.fromMe ? -width - 4 : parent.width + 4
+                                        anchors.topMargin: msg.page ? -1 : 2
                                         size: 30; iconSize: 16; iconName: "down"
                                         tip: "Reply, react, …"
                                         onClicked: msg.menu()
