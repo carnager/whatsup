@@ -1077,6 +1077,11 @@ func (w *WA) SendFile(chat, path, caption, quoteID string) error {
 			ContextInfo: ci,
 		}}
 		local.Kind, local.Text = "audio", "🎵 "+filepath.Base(path)
+		// audio messages have no caption field: the caption follows as its own message
+		if err := w.send(chat, msg, local); err != nil || caption == "" {
+			return err
+		}
+		return w.SendText(chat, caption, "", false)
 	default:
 		up, err := w.cli.Upload(ctx, data, whatsmeow.MediaDocument)
 		if err != nil {

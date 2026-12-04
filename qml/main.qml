@@ -552,8 +552,11 @@ ApplicationWindow {
             return
         }
         if (attachments.length > 0) {
+            // the caption goes on the first file that can carry one (audio can't)
+            var c = 0
+            while (c < attachments.length - 1 && fileIcon(attachments[c]) === "music") c++
             for (var i = 0; i < attachments.length; i++)
-                call("sendFile", attachments[i], i === 0 ? text : "", i === 0 ? replyId : "")
+                call("sendFile", attachments[i], i === c ? text : "", i === 0 ? replyId : "")
             attachments = []
         } else if (text !== "") {
             call("send", text, replyId, linkUrl !== "" && linkUrl === linkDismissed ? "nopreview" : "")
