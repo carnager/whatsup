@@ -78,7 +78,10 @@ ApplicationWindow {
         gen = null
         addAttachments([imageResult])
     }
-    onAttachmentsChanged: if (attachments.length === 0 && editor.opened) editor.close()
+    onAttachmentsChanged: {
+        if (attachments.length === 0 && editor.opened) editor.close()
+        draftTimer.restart()
+    }
     // link preview for the message being typed
     property string composerLink: ""                 // JSON from Go
     readonly property var cLink: composerLink !== "" ? JSON.parse(composerLink) : null
@@ -135,6 +138,11 @@ ApplicationWindow {
     property bool replyVideo: false
     property string editId: ""
     property var attachments: []
+    // unsent messages per chat: jid -> composer state (JSON); Go keeps them across restarts
+    property string savedDrafts: "{}"
+    property var drafts: ({})
+    property string draftJid: ""        // the chat the composer's contents belong to
+    onSavedDraftsChanged: drafts = JSON.parse(savedDrafts)
     property var attachFrames: ({})                  // video url -> still ("" if none)
     property string attachFrame: ""                  // "url\nstill" from Go
     onAttachFrameChanged: {
@@ -148,7 +156,10 @@ ApplicationWindow {
 
     onRaiseRequestChanged: { root.show(); root.raise(); root.requestActivate(); composer.forceActiveFocus() }
     onCurrentJidChanged: {
+        if (draftJid !== "") saveDraft(draftJid)
         cancelCompose(); attachments = []; composer.text = ""
+        draftJid = currentJid
+        loadDraft(currentJid)
         msgList.scrollToEnd()
         if (currentJid !== "" && !search.activeFocus) composer.forceActiveFocus()
         if (currentJid === "") infoOpen = false
@@ -496,12 +507,43 @@ ApplicationWindow {
         enabled: root.loggedIn && !editor.opened && !viewer.opened
         onActivated: switcher.opened ? switcher.close() : switcher.open()
     }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: { if (draftJid !== "") saveDraft(draftJid); Qt.quit() } }
     Shortcut { sequence: "Alt+Down"; onActivated: chatList.step(1) }
     Shortcut { sequence: "Alt+Up"; onActivated: chatList.step(-1) }
     Shortcut { sequence: "Ctrl+E"; onActivated: emojiPicker.toggle(false, "") }
 
     // ================================================================ helpers
+    // ---- drafts
+    function draftData() {
+        if (editId !== "") return null   // editing a sent message is not a draft
+        var files = attachments.slice()
+        if (composer.text.trim() === "" && replyId === "" && files.length === 0) return ""
+        return JSON.stringify({text: composer.text, files: files,
+                               reply: replyId === "" ? null : {id: replyId, name: replyName, text: replyText, thumb: replyThumb, video: replyVideo}})
+    }
+    function saveDraft(jid) {
+        var data = draftData()
+        if (data === null || (drafts[jid] || "") === data) return
+        var d = Object.assign({}, drafts)
+        if (data === "") delete d[jid]; else d[jid] = data
+        drafts = d
+        var line = composer.text.trim().split("\n")[0]
+        if (line === "" && attachments.length > 0) line = "📎 " + (attachments.length === 1 ? fileName(attachments[0]) : attachments.length + " files")
+        call("draft", jid, line, data)
+    }
+    function loadDraft(jid) {
+        var raw = drafts[jid]
+        if (!raw) return
+        var d = JSON.parse(raw)
+        composer.text = d.text || ""
+        composer.cursorPosition = composer.text.length
+        if (d.reply) { replyId = d.reply.id; replyName = d.reply.name; replyText = d.reply.text; replyThumb = d.reply.thumb; replyVideo = d.reply.video }
+        if (d.files && d.files.length > 0) attachments = d.files
+    }
+    // saves shortly after typing stops, so a crash loses little
+    Timer { id: draftTimer; interval: 700; onTriggered: if (root.draftJid !== "" && root.draftJid === root.currentJid) root.saveDraft(root.draftJid) }
+    onReplyIdChanged: draftTimer.restart()
+
     function cancelCompose() {
         if (editId !== "") composer.text = ""
         linkUrl = ""; linkDismissed = ""; composerLink = ""
@@ -780,6 +822,7 @@ ApplicationWindow {
                         required property bool archived
                         required property string rowKind
                         required property bool typing
+                        required property bool draft
                         width: ListView.view.width
                         height: rowKind === "back" ? 46 : 60
                         readonly property bool current: rowKind === "chat" && jid === root.currentJid
@@ -849,8 +892,20 @@ ApplicationWindow {
                             font.weight: row.unread > 0 ? Font.DemiBold : Font.Normal
                         }
                         Text {
-                            visible: row.rowKind !== "back"
+                            id: draftTag
+                            visible: row.draft && !row.typing
                             anchors.left: nameText.left
+                            anchors.baseline: previewText.baseline
+                            text: "Draft:"
+                            color: t.accent
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            id: previewText
+                            visible: row.rowKind !== "back"
+                            anchors.left: draftTag.visible ? draftTag.right : nameText.left
+                            anchors.leftMargin: draftTag.visible ? 5 : 0
                             anchors.right: icons.left
                             anchors.rightMargin: 8
                             anchors.top: nameText.bottom
@@ -2112,6 +2167,7 @@ ApplicationWindow {
                                         // :shortcode completion
                                         property string token: ""
                                         onTextChanged: {
+                                            draftTimer.restart()
                                             if (text !== "" && root.editId === "") root.call("typing")
                                             linkTimer.restart()
                                             var before = text.substring(0, cursorPosition)

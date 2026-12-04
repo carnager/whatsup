@@ -87,7 +87,7 @@ func NewApp(qapp *qt.QApplication, ms *MsgStore, av *Avatars, em *EmojiDB, cache
 		dirtyCur: map[string]bool{}, limit: pageSize, active: true, previews: NewPreviews(),
 	}
 	a.chats = NewListModel("jid", "name", "preview", "time", "unread", "avatar", "initials", "tint",
-		"pinned", "muted", "archived", "rowKind", "typing")
+		"pinned", "muted", "archived", "rowKind", "typing", "draft")
 	a.msgs = NewListModel("msgId", "fromMe", "body", "plain", "time", "status", "kind", "media", "duration",
 		"senderName", "senderColor", "showSender", "avatar", "initials", "dayHeader", "unreadMarker",
 		"quoteId", "quoteName", "quoteText", "quoteColor", "quoteThumb", "quoteVideo", "reactions", "edited", "deleted", "first", "forwarded",
@@ -162,6 +162,9 @@ func NewApp(qapp *qt.QApplication, ms *MsgStore, av *Avatars, em *EmojiDB, cache
 	a.muteAll = ms.Setting("muteAll") == "1"
 	a.set("muteAll", a.muteAll)
 	a.set("pageLayout", ms.Setting("layout") != "bubbles")
+	_, draftData := ms.Drafts()
+	b, _ := json.Marshal(draftData)
+	a.set("savedDrafts", string(b))
 
 	av.onLoaded = func() { a.markDirty("*avatars") }
 	go a.flusher()
@@ -218,6 +221,9 @@ func (a *App) command(cmd, x, y, z string) {
 	switch cmd {
 	case "open":
 		a.openChat(x)
+	case "draft": // x = chat, y = text for the chat list, z = composer state (JSON, "" = none)
+		a.store.SetDraft(x, strings.TrimSpace(y), z)
+		a.markDirty("*drafts") // chat list only
 	case "switcher": // x = query -> switcherItems (JSON)
 		a.refreshSwitcher(x)
 	case "send":
@@ -915,6 +921,7 @@ func (a *App) refreshChats() {
 	var rows [][]any
 	total, archivedCount, archivedUnread := 0, 0, 0
 	all := a.store.Chats()
+	drafts, _ := a.store.Drafts()
 	have := map[string]bool{}
 	row := func(c Chat, name string) []any {
 		preview := strings.ReplaceAll(c.LastText, "\n", " ")
@@ -931,12 +938,16 @@ func (a *App) refreshChats() {
 		if r := []rune(preview); len(r) > 120 {
 			preview = string(r[:120])
 		}
+		hasDraft := false
+		if d, ok := drafts[c.JID]; ok && c.JID != a.current {
+			preview, hasDraft = d, true
+		}
 		typingText, isTyping := a.wa.PresenceText(c.JID)
 		if isTyping {
 			preview = typingText
 		}
 		return []any{c.JID, name, preview, shortTime(c.LastTS), c.Unread,
-			a.avatars.Get(c.JID), initials(name), nameColor(c.JID), c.Pinned, c.Muted(now), c.Archived, "chat", isTyping}
+			a.avatars.Get(c.JID), initials(name), nameColor(c.JID), c.Pinned, c.Muted(now), c.Archived, "chat", isTyping, hasDraft}
 	}
 	for _, c := range all {
 		have[c.JID] = true
@@ -990,7 +1001,7 @@ func (a *App) refreshChats() {
 				}
 				keys = append(keys, "contact:"+ct.JID)
 				rows = append(rows, []any{ct.JID, ct.Name, "+" + user(ct.JID), "", 0,
-					a.avatars.Get(ct.JID), initials(ct.Name), nameColor(ct.JID), false, false, false, "contact", false})
+					a.avatars.Get(ct.JID), initials(ct.Name), nameColor(ct.JID), false, false, false, "contact", false, false})
 				n++
 			}
 		}
@@ -1004,11 +1015,11 @@ func (a *App) refreshChats() {
 		case exact < 0 && num != "":
 			keys = append([]string{"number:" + num}, keys...)
 			rows = append([][]any{{num, "Message +" + num, "Start a new chat with this number", "", 0,
-				"", "+", "#7bc862", false, false, false, "number", false}}, rows...)
+				"", "+", "#7bc862", false, false, false, "number", false, false}}, rows...)
 		}
 	case a.showArchived:
 		keys = append(keys, "back")
-		rows = append(rows, []any{"", "Archived chats", "", "", 0, "", "", "", false, false, false, "back", false})
+		rows = append(rows, []any{"", "Archived chats", "", "", 0, "", "", "", false, false, false, "back", false, false})
 		for _, c := range all {
 			if c.Archived {
 				keys = append(keys, c.JID)
@@ -1019,7 +1030,7 @@ func (a *App) refreshChats() {
 		if archivedCount > 0 && filter == "" {
 			keys = append(keys, "archive")
 			rows = append(rows, []any{"", "Archived", plural(archivedCount, "chat"), "", archivedUnread,
-				"", "", "", false, false, false, "archive", false})
+				"", "", "", false, false, false, "archive", false, false})
 		}
 		for _, c := range all {
 			if !c.Archived && pass(c) {

@@ -99,6 +99,11 @@ CREATE TABLE IF NOT EXISTS chat_tombstones (
 	jid  TEXT PRIMARY KEY,
 	upto INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS drafts (
+	jid  TEXT PRIMARY KEY,
+	text TEXT NOT NULL DEFAULT '',
+	data TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -567,4 +572,34 @@ func (s *MsgStore) LinkPreview(url string) (*LinkPreview, int64, bool) {
 func (s *MsgStore) SaveLinkPreview(lp *LinkPreview) {
 	s.exec(`INSERT OR REPLACE INTO link_previews (url, title, descr, site, image, video, fetched) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		lp.URL, lp.Title, lp.Desc, lp.Site, lp.Image, lp.Video, time.Now().Unix())
+}
+
+// SetDraft keeps a chat's unsent message: text for the chat list, data
+// (composer state as JSON, opaque here) for the UI. Empty data removes it.
+func (s *MsgStore) SetDraft(jid, text, data string) {
+	if data == "" {
+		s.exec(`DELETE FROM drafts WHERE jid = ?`, jid)
+		return
+	}
+	s.exec(`INSERT INTO drafts(jid, text, data) VALUES(?,?,?)
+		ON CONFLICT(jid) DO UPDATE SET text = excluded.text, data = excluded.data`, jid, text, data)
+}
+
+// Drafts returns jid -> draft text and jid -> draft data.
+func (s *MsgStore) Drafts() (texts, data map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	texts, data = map[string]string{}, map[string]string{}
+	rows, err := s.db.Query(`SELECT jid, text, data FROM drafts`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var j, t, d string
+		if rows.Scan(&j, &t, &d) == nil {
+			texts[j], data[j] = t, d
+		}
+	}
+	return
 }
