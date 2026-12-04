@@ -124,6 +124,16 @@ func NewApp(qapp *qt.QApplication, ms *MsgStore, av *Avatars, em *EmojiDB, cache
 			a.markDirty("")
 		}
 	})
+	// a reply typed into a notification goes out like one typed here, and
+	// answering means the chat was read
+	a.notify.OnReply = func(chat, text string) {
+		mainthread.Start(func() {
+			a.wa.MarkRead(chat)
+			a.notify.Clear(chat)
+			a.markDirty(chat)
+		})
+		a.async("Reply", func() error { return a.wa.SendText(chat, text, "", true) })
+	}
 	a.notify.OnActivate = func(chat string) {
 		mainthread.Start(func() {
 			a.showArchived = false
