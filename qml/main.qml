@@ -537,6 +537,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: { if (draftJid !== "") saveDraft(draftJid); Qt.quit() } }
     Shortcut { sequence: "Alt+Down"; onActivated: chatList.step(1) }
     Shortcut { sequence: "Alt+Up"; onActivated: chatList.step(-1) }
+    Shortcut { sequence: "Alt+Shift+Down"; onActivated: chatList.stepUnread(1) }
+    Shortcut { sequence: "Alt+Shift+Up"; onActivated: chatList.stepUnread(-1) }
     Shortcut { sequence: "Ctrl+E"; onActivated: emojiPicker.toggle(false, "") }
 
     // ================================================================ helpers
@@ -803,6 +805,21 @@ ApplicationWindow {
                         if (kind === "archive" || kind === "back") root.call("toggleArchived")
                         else if (kind === "number") root.call("newChat", jid)
                         else { root.call("open", jid); if (search.text !== "") search.text = "" }
+                    }
+                    // next chat with unread messages in list order, wrapping around
+                    function stepUnread(d) {
+                        var cur = -1
+                        for (var i = 0; i < count; i++)
+                            if (chatJidAt(i) === root.currentJid) { cur = i; break }
+                        for (var k = 1; k <= count; k++) {
+                            var n = ((cur < 0 && d < 0 ? count : cur) + d * k + count * 2) % count
+                            if (chatKindAt(n) === "chat" && chatModel.data(chatModel.index(n, 0), 261) > 0) {
+                                root.call("open", chatJidAt(n))
+                                positionViewAtIndex(n, ListView.Contain)
+                                return
+                            }
+                        }
+                        root.statusText = "No unread chats"
                     }
                     function step(d) {
                         var cur = -1
@@ -3583,7 +3600,7 @@ ApplicationWindow {
             var it = items[i]
             if (!it) return
             close()
-            root.call("open", it.jid)
+            root.call(it.number ? "newChat" : "open", it.jid)
             if (search.text !== "") search.text = ""
         }
         function move(d) {
