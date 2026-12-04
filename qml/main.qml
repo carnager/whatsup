@@ -29,6 +29,7 @@ ApplicationWindow {
     property bool currentMuted: false
     property bool muteAll: false
     property bool pageLayout: true      // messages as a page (else bubbles)
+    property string switcherItems: "[]" // quick switcher results (JSON, from Go)
     property string messageSound: ""
     property int soundRequest: 0
     property string statusText: ""
@@ -490,7 +491,11 @@ ApplicationWindow {
         delegate: MenuEntry {}
     }
 
-    Shortcut { sequence: "Ctrl+K"; onActivated: { search.forceActiveFocus(); search.selectAll() } }
+    Shortcut {
+        sequence: "Ctrl+K"
+        enabled: root.loggedIn && !editor.opened && !viewer.opened
+        onActivated: switcher.opened ? switcher.close() : switcher.open()
+    }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Alt+Down"; onActivated: chatList.step(1) }
     Shortcut { sequence: "Alt+Up"; onActivated: chatList.step(-1) }
@@ -946,7 +951,7 @@ ApplicationWindow {
                 visible: root.currentJid === ""
                 AppMark { anchors.horizontalCenter: parent.horizontalCenter; size: 72 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: "whatsup"; color: t.text; font.pixelSize: 28; font.weight: Font.Bold; font.letterSpacing: -0.8 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Pick a chat on the left, or press Ctrl+K to search."; color: t.text2; font.pixelSize: 14 }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Pick a chat on the left, or press Ctrl+K to jump to one."; color: t.text2; font.pixelSize: 14 }
             }
 
             ColumnLayout {
@@ -3410,6 +3415,142 @@ ApplicationWindow {
                     contentItem: Text { text: "Generate"; color: genBtn.ready ? t.accentFg : t.text3; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     onClicked: imageDialog.generate()
                 }
+            }
+        }
+    }
+
+    // ---- quick switcher (Ctrl+K): type a few letters, Enter opens the chat
+    Popup {
+        id: switcher
+        parent: Overlay.overlay
+        modal: true
+        focus: true
+        width: Math.min(560, root.width - 40)
+        x: Math.round((root.width - width) / 2)
+        y: Math.round(root.height * 0.14)
+        padding: 0
+        property int cur: 0
+        readonly property var items: JSON.parse(root.switcherItems)
+        onItemsChanged: { cur = 0; swList.positionViewAtBeginning() }
+        onOpened: { swField.text = ""; root.call("switcher", ""); swField.forceActiveFocus() }
+        onClosed: if (root.currentJid !== "") composer.forceActiveFocus()
+        function pick(i) {
+            var it = items[i]
+            if (!it) return
+            close()
+            root.call("open", it.jid)
+            if (search.text !== "") search.text = ""
+        }
+        function move(d) {
+            if (items.length === 0) return
+            cur = (cur + d + items.length) % items.length
+            swList.positionViewAtIndex(cur, ListView.Contain)
+        }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, t.dark ? 0.45 : 0.25) }
+        background: Rectangle { radius: 14; color: t.raised; border.width: 1; border.color: t.line }
+
+        contentItem: Column {
+            Item {
+                width: parent.width
+                height: 54
+                Icon { id: swIcon; x: 18; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 18; tint: t.text3 }
+                TextField {
+                    id: swField
+                    anchors.left: swIcon.right; anchors.leftMargin: 6
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    placeholderText: "Jump to a chat or contact"
+                    placeholderTextColor: t.text3
+                    color: t.text
+                    selectionColor: t.accent
+                    selectedTextColor: t.accentFg
+                    font.pixelSize: 16
+                    background: null
+                    onTextChanged: root.call("switcher", text)
+                    Keys.onUpPressed: switcher.move(-1)
+                    Keys.onDownPressed: switcher.move(1)
+                    Keys.onReturnPressed: switcher.pick(switcher.cur)
+                    Keys.onEnterPressed: switcher.pick(switcher.cur)
+                    Keys.onPressed: (e) => {
+                        if (e.modifiers & Qt.ControlModifier && (e.key === Qt.Key_N || e.key === Qt.Key_J)) { switcher.move(1); e.accepted = true }
+                        else if (e.modifiers & Qt.ControlModifier && e.key === Qt.Key_P) { switcher.move(-1); e.accepted = true }
+                        else if (e.key === Qt.Key_Tab) { switcher.move(1); e.accepted = true }
+                        else if (e.key === Qt.Key_Backtab) { switcher.move(-1); e.accepted = true }
+                    }
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: t.line }
+            ListView {
+                id: swList
+                width: parent.width
+                height: Math.min(count, 8) * 52 + (count > 0 ? 12 : 0)
+                topMargin: 6; bottomMargin: 6; leftMargin: 6; rightMargin: 6
+                clip: true
+                interactive: count > 8
+                boundsBehavior: Flickable.StopAtBounds
+                model: switcher.items
+                delegate: Rectangle {
+                    id: swRow
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width - 12
+                    height: 52
+                    radius: 9
+                    color: index === switcher.cur ? t.selected : "transparent"
+                    Avatar {
+                        id: swAv
+                        x: 10
+                        width: 34; height: 34
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: swRow.modelData.avatar
+                        initials: swRow.modelData.initials
+                        tint: swRow.modelData.tint
+                    }
+                    Column {
+                        anchors.left: swAv.right; anchors.leftMargin: 12
+                        anchors.right: swTag.left; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+                        Text { width: parent.width; text: swRow.modelData.name; color: t.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight; textFormat: Text.PlainText }
+                        Text { width: parent.width; text: swRow.modelData.sub; color: t.text3; font.pixelSize: 12; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    }
+                    Row {
+                        id: swTag
+                        anchors.right: parent.right; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        Text {
+                            visible: swRow.modelData.contact || swRow.modelData.archived
+                            text: swRow.modelData.contact ? "New chat" : "Archived"
+                            color: t.text3; font.pixelSize: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Rectangle {
+                            visible: swRow.modelData.unread > 0
+                            height: 18; width: Math.max(18, swBadge.implicitWidth + 10); radius: 9
+                            color: t.accent
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text { id: swBadge; anchors.centerIn: parent; text: swRow.modelData.unread; color: t.accentFg; font.pixelSize: 11; font.weight: Font.Bold }
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor; onPointChanged: switcher.cur = swRow.index }
+                    TapHandler { onTapped: switcher.pick(swRow.index) }
+                }
+            }
+            Text {
+                visible: swList.count === 0
+                width: parent.width
+                topPadding: 18; bottomPadding: 18
+                horizontalAlignment: Text.AlignHCenter
+                text: swField.text.trim() !== "" ? "No chats or contacts match" : "No chats yet"
+                color: t.text3; font.pixelSize: 13
+            }
+            Rectangle { width: parent.width; height: 1; color: t.line }
+            Text {
+                width: parent.width
+                topPadding: 9; bottomPadding: 10; leftPadding: 18
+                text: "↑ ↓ to move   ·   Enter to open   ·   Esc to close"
+                color: t.text3; font.pixelSize: 12
             }
         }
     }

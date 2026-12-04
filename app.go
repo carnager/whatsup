@@ -218,6 +218,8 @@ func (a *App) command(cmd, x, y, z string) {
 	switch cmd {
 	case "open":
 		a.openChat(x)
+	case "switcher": // x = query -> switcherItems (JSON)
+		a.refreshSwitcher(x)
 	case "send":
 		text := strings.TrimSpace(x)
 		if isNowPlaying(text) && chat != "" {
