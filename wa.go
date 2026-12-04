@@ -150,6 +150,14 @@ func (w *WA) Start() {
 
 func (w *WA) Stop() { w.cli.Disconnect() }
 
+// ownName is the account's own profile name, for its initials.
+func (w *WA) ownName() string {
+	if n := w.cli.Store.PushName; n != "" {
+		return n
+	}
+	return "You"
+}
+
 func (w *WA) ownJID() types.JID {
 	if w.cli.Store.ID == nil {
 		return types.EmptyJID

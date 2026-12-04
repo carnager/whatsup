@@ -161,6 +161,7 @@ func NewApp(qapp *qt.QApplication, ms *MsgStore, av *Avatars, em *EmojiDB, cache
 	a.setEmojis(em.Recent())
 	a.muteAll = ms.Setting("muteAll") == "1"
 	a.set("muteAll", a.muteAll)
+	a.set("pageLayout", ms.Setting("layout") != "bubbles")
 
 	av.onLoaded = func() { a.markDirty("*avatars") }
 	go a.flusher()
@@ -499,6 +500,9 @@ func (a *App) command(cmd, x, y, z string) {
 		a.muteAll = x == "1"
 		a.store.SetSetting("muteAll", x)
 		a.set("muteAll", a.muteAll)
+	case "layout": // x = page | bubbles
+		a.store.SetSetting("layout", x)
+		a.set("pageLayout", x != "bubbles")
 	case "markRead":
 		a.wa.MarkRead(x)
 		a.markDirty("")
@@ -1125,13 +1129,19 @@ func (a *App) refreshMessages() {
 		first := prev == nil || day != "" || prev.FromMe != m.FromMe || prev.Sender != m.Sender ||
 			m.TS-prev.TS > 600 || m.ID == markerID
 		showSender := isGroup && !m.FromMe && first
-		senderName, avatar := "", ""
-		if showSender {
-			senderName = m.SenderName
-			if senderName == "" {
-				senderName = a.wa.DisplayName(m.Sender)
+		// every run gets a name and picture: bubbles show them for others in
+		// groups (showSender), the page layout for everyone
+		senderName, avatar, ini := "", "", ""
+		if first {
+			if m.FromMe {
+				senderName, avatar, ini = "You", a.avatars.Get(own), initials(a.wa.ownName())
+			} else {
+				senderName = m.SenderName
+				if senderName == "" {
+					senderName = a.wa.DisplayName(m.Sender)
+				}
+				avatar, ini = a.avatars.Get(m.Sender), initials(senderName)
 			}
-			avatar = a.avatars.Get(m.Sender)
 		}
 		kind := m.Kind
 		if kind == "" && m.Media != "" {
@@ -1258,7 +1268,7 @@ func (a *App) refreshMessages() {
 		}
 		keys = append(keys, m.ID)
 		rows = append(rows, []any{m.ID, m.FromMe, a.formatBody(text), text, t.Format("15:04"), m.Status, kind, media, duration,
-			senderName, nameColor(m.Sender), showSender, avatar, initials(senderName), day, unreadMarker,
+			senderName, nameColor(m.Sender), showSender, avatar, ini, day, unreadMarker,
 			m.QuoteID, quoteName, m.QuoteText, quoteColor, quoteThumb, quoteVideo, reactionSummary(m.Reactions), m.Edited, m.Deleted, first, m.Forwarded,
 			fileInfo, preview, snippet, viewKind, local,
 			lp.URL, lp.Title, lp.Desc, lp.Site, linkImage, lp.Video})

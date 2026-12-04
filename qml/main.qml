@@ -28,6 +28,7 @@ ApplicationWindow {
     property bool currentArchived: false
     property bool currentMuted: false
     property bool muteAll: false
+    property bool pageLayout: true      // messages as a page (else bubbles)
     property string messageSound: ""
     property int soundRequest: 0
     property string statusText: ""
@@ -180,23 +181,25 @@ ApplicationWindow {
     QtObject {
         id: t
         readonly property bool dark: sys.window.hslLightness < 0.5
-        readonly property color bg:        dark ? "#0e1114" : "#eef1f4"   // conversation backdrop
-        readonly property color panel:     dark ? "#161a1f" : "#ffffff"   // sidebar, header, composer
-        readonly property color field:     dark ? "#1f252c" : "#f0f2f5"   // inputs
-        readonly property color raised:    dark ? "#222930" : "#ffffff"   // incoming bubbles, popups
-        readonly property color hover:     dark ? "#1c2228" : "#f3f5f7"
-        readonly property color selected:  dark ? "#232c35" : "#e7f5ed"
-        readonly property color raisedHover: dark ? "#2f3842" : "#eef1f4"   // hover on popups/menus
-        readonly property color line:      dark ? "#262d35" : "#e3e7eb"
-        readonly property color text:      dark ? "#e8ecf0" : "#111418"
-        readonly property color text2:     dark ? "#9aa5b1" : "#5b6573"
-        readonly property color text3:     dark ? "#6c7784" : "#8a94a1"
-        readonly property color accent:    dark ? "#2fc27a" : "#1f9d5c"
-        readonly property color accentSoft: dark ? "#163a29" : "#d9f3e5"
-        readonly property color accentFg:  "#ffffff"
-        readonly property color outBubble: dark ? "#1b4733" : "#d6f5e2"
-        readonly property color outText:   dark ? "#e6f4ec" : "#0e2618"
-        readonly property color link:      dark ? "#62c6ff" : "#0b7bc2"
+        // warm neutrals, one orange accent (darker in light mode to keep contrast)
+        readonly property color bg:        dark ? "#141517" : "#fbfaf8"   // conversation backdrop
+        readonly property color panel:     dark ? "#1a1b1e" : "#f3f2ef"   // sidebar, header, composer
+        readonly property color field:     dark ? "#222428" : "#ffffff"   // inputs
+        readonly property color raised:    dark ? "#222428" : "#ffffff"   // incoming bubbles, popups
+        readonly property color hover:     dark ? "#202125" : "#ebe9e5"
+        readonly property color selected:  dark ? "#2a2b30" : "#e3e0db"
+        readonly property color raisedHover: dark ? "#2e3035" : "#f0eeea"   // hover on popups/menus
+        readonly property color line:      dark ? "#2a2c31" : "#e2e0dc"
+        readonly property color text:      dark ? "#e9e7e4" : "#1b1a19"
+        readonly property color text2:     dark ? "#b0aea9" : "#4f4d48"
+        readonly property color text3:     dark ? "#8d8b86" : "#6b6862"
+        readonly property color accent:    dark ? "#f0884a" : "#b84d12"
+        readonly property color accentSoft: dark ? "#3a2416" : "#fbe6d6"
+        readonly property color accentFg:  dark ? "#1b1007" : "#ffffff"   // text and icons on accent
+        readonly property color outBubble: dark ? "#3b2a1e" : "#fbe3d0"
+        readonly property color outText:   dark ? "#f6ece4" : "#2a1608"
+        readonly property color ownTint:   dark ? "#1f1a17" : "#fbf0e7"   // own runs, page layout
+        readonly property color link:      dark ? "#7fb6f5" : "#1f63b5"
         readonly property color read:      dark ? "#5cc8ff" : "#1a8fd6"
         readonly property color danger:    dark ? "#ff6b6b" : "#d93636"
         readonly property color dot:       dark ? "#0affffff" : "#0b000000"
@@ -227,6 +230,7 @@ ApplicationWindow {
         clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
         send: '<path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z"/><path d="M6 12h16"/>',
         x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        blank: '',
         pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
         mute: '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>',
         bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
@@ -454,6 +458,26 @@ ApplicationWindow {
         background: Rectangle { radius: 8; color: me.highlighted ? t.raisedHover : "transparent"; anchors.fill: parent; anchors.margins: 2 }
     }
 
+    // the app's mark: a page of text on the accent
+    component AppMark: Rectangle {
+        id: mark
+        property real size: 26
+        width: size; height: size
+        radius: size * 0.3
+        color: t.accent
+        Repeater {
+            model: [0.46, 0.32, 0.18]
+            Rectangle {
+                required property real modelData
+                required property int index
+                x: mark.size * 0.27; y: mark.size * (0.33 + index * 0.155)
+                width: mark.size * modelData; height: Math.max(2, mark.size * 0.085)
+                radius: height / 2
+                color: t.accentFg
+            }
+        }
+    }
+
     component ThemedMenu: Menu {
         padding: 6
         background: Rectangle {
@@ -530,6 +554,8 @@ ApplicationWindow {
         else if (first >= 0) editor.openAt(first)
         else composer.forceActiveFocus()
     }
+    // name colours are pastel; on light backgrounds they need more weight to read
+    function nameInk(c) { return t.dark ? c : Qt.darker(c, 1.65) }
     function fileName(u) { var s = decodeURIComponent(u.toString()); return s.substring(s.lastIndexOf("/") + 1) }
     function insertEmoji(e) {
         var pos = composer.cursorPosition
@@ -588,13 +614,14 @@ ApplicationWindow {
                     Layout.leftMargin: 20
                     Layout.rightMargin: 10
                     spacing: 2
+                    AppMark { size: 26; visible: !root.showArchived; Layout.rightMargin: 8 }
                     Text {
                         Layout.fillWidth: true
-                        text: root.showArchived ? "Archived" : "Chats"
+                        text: root.showArchived ? "Archived" : "whatsup"
                         color: t.text
-                        font.pixelSize: 22
+                        font.pixelSize: root.showArchived ? 22 : 20
                         font.weight: Font.Bold
-                        font.letterSpacing: -0.3
+                        font.letterSpacing: root.showArchived ? -0.3 : -0.6
                     }
                     IconButton {
                         iconName: root.muteAll ? "mute" : "bell"
@@ -606,6 +633,23 @@ ApplicationWindow {
                         iconName: "compose"
                         tip: "New chat — search a contact or type a phone number"
                         onClicked: { search.forceActiveFocus(); search.selectAll() }
+                    }
+                    IconButton {
+                        id: appMenuBtn
+                        iconName: "more"
+                        tip: "Menu"
+                        onClicked: appMenu.popup(appMenuBtn, 0, appMenuBtn.height + 4)
+                    }
+                    ThemedMenu {
+                        id: appMenu
+                        MenuEntry {
+                            text: "Page layout"; iconName: root.pageLayout ? "check" : "blank"
+                            onTriggered: root.call("layout", "page")
+                        }
+                        MenuEntry {
+                            text: "Bubble layout"; iconName: root.pageLayout ? "blank" : "check"
+                            onTriggered: root.call("layout", "bubbles")
+                        }
                     }
                 }
 
@@ -732,7 +776,7 @@ ApplicationWindow {
                         required property string rowKind
                         required property bool typing
                         width: ListView.view.width
-                        height: rowKind === "back" ? 52 : 74
+                        height: rowKind === "back" ? 46 : 60
                         readonly property bool current: rowKind === "chat" && jid === root.currentJid
                         readonly property bool special: rowKind === "archive" || rowKind === "number"
 
@@ -742,11 +786,11 @@ ApplicationWindow {
                             anchors.rightMargin: 8
                             anchors.topMargin: 1
                             anchors.bottomMargin: 1
-                            radius: 12
+                            radius: 10
                             color: row.current ? t.selected : (ma.containsMouse ? t.hover : "transparent")
                             Rectangle {
                                 visible: row.current
-                                width: 3; height: 28; radius: 1.5
+                                width: 3; height: 24; radius: 1.5
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: t.accent
                             }
@@ -765,7 +809,7 @@ ApplicationWindow {
                         Avatar {
                             id: av
                             visible: row.rowKind !== "back"
-                            width: 50; height: 50
+                            width: 40; height: 40
                             anchors.left: parent.left
                             anchors.leftMargin: 18
                             anchors.verticalCenter: parent.verticalCenter
@@ -778,14 +822,14 @@ ApplicationWindow {
                             id: nameText
                             visible: row.rowKind !== "back"
                             anchors.left: av.right
-                            anchors.leftMargin: 14
+                            anchors.leftMargin: 12
                             anchors.right: timeText.left
                             anchors.rightMargin: 8
-                            y: 16
+                            y: 11
                             text: row.name
                             elide: Text.ElideRight
                             color: t.text
-                            font.pixelSize: 15
+                            font.pixelSize: 14
                             font.weight: row.unread > 0 ? Font.Bold : Font.DemiBold
                         }
                         Text {
@@ -805,28 +849,28 @@ ApplicationWindow {
                             anchors.right: icons.left
                             anchors.rightMargin: 8
                             anchors.top: nameText.bottom
-                            anchors.topMargin: 5
+                            anchors.topMargin: 3
                             text: row.preview
                             textFormat: Text.PlainText
                             maximumLineCount: 1
                             elide: Text.ElideRight
                             color: row.typing ? t.accent : (row.unread > 0 ? t.text : t.text2)
                             font.italic: row.typing
-                            font.pixelSize: 14
+                            font.pixelSize: 13
                         }
                         Row {
                             id: icons
                             anchors.right: parent.right
                             anchors.rightMargin: 20
-                            y: 42
+                            y: 32
                             spacing: 6
                             Icon { visible: row.muted; name: "mute"; size: 15; tint: t.text3; anchors.verticalCenter: parent.verticalCenter }
                             Icon { visible: row.pinned; name: "pin"; size: 15; tint: t.text3; anchors.verticalCenter: parent.verticalCenter; rotation: 45 }
                             Rectangle {
                                 visible: row.unread > 0
-                                height: 20
-                                width: Math.max(20, badgeText.implicitWidth + 12)
-                                radius: 10
+                                height: 18
+                                width: Math.max(18, badgeText.implicitWidth + 10)
+                                radius: 9
                                 color: row.muted || row.rowKind === "archive" ? t.text3 : t.accent
                                 Text {
                                     id: badgeText
@@ -887,6 +931,7 @@ ApplicationWindow {
             Rectangle { anchors.fill: parent; color: t.bg }
             Image {
                 anchors.fill: parent
+                visible: !root.pageLayout
                 fillMode: Image.Tile
                 readonly property color c: t.dot
                 source: "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -899,13 +944,8 @@ ApplicationWindow {
                 anchors.centerIn: parent
                 spacing: 14
                 visible: root.currentJid === ""
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 88; height: 88; radius: 44
-                    color: t.accentSoft
-                    Icon { anchors.centerIn: parent; name: "chat"; size: 40; tint: t.accent }
-                }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "WhatsUp"; color: t.text; font.pixelSize: 26; font.weight: Font.Bold; font.letterSpacing: -0.4 }
+                AppMark { anchors.horizontalCenter: parent.horizontalCenter; size: 72 }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "whatsup"; color: t.text; font.pixelSize: 28; font.weight: Font.Bold; font.letterSpacing: -0.8 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Pick a chat on the left, or press Ctrl+K to search."; color: t.text2; font.pixelSize: 14 }
             }
 
@@ -988,7 +1028,7 @@ ApplicationWindow {
                         clip: true
                         model: messageModel
                         verticalLayoutDirection: ListView.BottomToTop
-                        spacing: 2
+                        spacing: root.pageLayout ? 0 : 2   // page rows touch, so own runs are one band
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: ScrollBar {
                             policy: ScrollBar.AsNeeded
@@ -1084,7 +1124,11 @@ ApplicationWindow {
                             readonly property bool visualMedia: (kind === "image" || kind === "video" || kind === "sticker") && !deleted
                             readonly property bool mediaOnly: visualMedia && body === "" && quoteId === "" && !showSender
                             readonly property string who: fromMe ? "You" : (senderName !== "" ? senderName : root.currentName)
-                            readonly property color fg: fromMe ? t.outText : t.text
+                            readonly property color fg: fromMe && !page ? t.outText : t.text
+                            // page layout: one column, a name + picture per run, no bubbles
+                            readonly property bool page: root.pageLayout
+                            readonly property real maxW: page ? Math.max(200, Math.min(msgList.width - 72 - 64, 680)) : msgList.maxBubble
+                            readonly property real colX: 72
 
                             function menu() { msgMenu.openFor(msg) }
 
@@ -1093,7 +1137,15 @@ ApplicationWindow {
                                 width: parent.width
                                 height: msg.dayHeader !== "" ? 46 : 0
                                 visible: height > 0
+                                Row {
+                                    visible: msg.page
+                                    x: msg.colX; y: 22
+                                    spacing: 12
+                                    Text { id: dayPageText; text: msg.dayHeader; color: t.text3; font.pixelSize: 12; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                    Rectangle { width: msgList.width - msg.colX - dayPageText.width - 12 - 28; height: 1; color: t.line; anchors.verticalCenter: parent.verticalCenter }
+                                }
                                 Rectangle {
+                                    visible: !msg.page
                                     anchors.centerIn: parent
                                     width: dayText.implicitWidth + 24
                                     height: 26
@@ -1118,38 +1170,65 @@ ApplicationWindow {
                                 }
                             }
 
-                            Item { width: 1; height: msg.first ? 6 : 0 }
+                            Item { width: 1; height: msg.first ? (msg.page ? 10 : 6) : 0 }
 
                             Item {
+                                id: row
                                 width: parent.width
-                                height: bubble.height + (reactionPill.visible ? 18 : 0)
+                                height: msg.page ? bubble.height + (reactionPill.visible ? 30 : 0) + 4
+                                                 : bubble.height + (reactionPill.visible ? 18 : 0)
                                 // hover over the whole row, so the action button beside the bubble stays reachable
                                 HoverHandler { id: bubbleHover }
 
+                                // page layout: own runs are tinted, rows light up on hover and when jumped to
+                                Rectangle {
+                                    visible: msg.page
+                                    anchors.fill: parent
+                                    anchors.topMargin: msg.first ? -6 : 0
+                                    color: root.flashId === msg.msgId ? t.accentSoft : msg.fromMe ? t.ownTint : "transparent"
+                                    Rectangle { anchors.fill: parent; color: t.text; opacity: bubbleHover.hovered ? 0.035 : 0 }
+                                }
+                                // page layout: time of follow-up lines on hover, ticks of own messages
+                                Row {
+                                    visible: msg.page && !msg.first
+                                    anchors.right: bubble.left; anchors.rightMargin: 10
+                                    y: bubble.y + 2
+                                    spacing: 2
+                                    Text { visible: !msg.first && bubbleHover.hovered; text: msg.time; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                                    Icon {
+                                        visible: msg.fromMe && !msg.deleted
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: msg.status === 0 ? "check" : "checks"; size: 14
+                                        tint: msg.status === 2 ? t.read : t.text3
+                                    }
+                                }
+
                                 Avatar {
-                                    visible: msg.showSender
-                                    width: 32; height: 32
-                                    x: 16
+                                    visible: msg.page ? msg.first : msg.showSender
+                                    width: msg.page ? 36 : 32; height: width
+                                    x: msg.page ? msg.colX - width - 14 : 16
                                     anchors.top: bubble.top
+                                    anchors.topMargin: msg.page ? 2 : 0
                                     source: msg.avatar
                                     initials: msg.initials
-                                    tint: msg.senderColor
+                                    tint: msg.fromMe ? "#c8692f" : msg.senderColor
                                 }
 
                                 Rectangle {
                                     id: bubble
-                                    readonly property real pad: msg.sticker || msg.mediaOnly ? 4 : 10
-                                    x: msg.fromMe ? parent.width - width - 20 : (msg.group ? 58 : 20)
+                                    readonly property real pad: msg.page ? 0 : msg.sticker || msg.mediaOnly ? 4 : 10
+                                    x: msg.page ? msg.colX : msg.fromMe ? parent.width - width - 20 : (msg.group ? 58 : 20)
+                                    y: msg.page ? 2 : 0
                                     width: content.width + 2 * pad
-                                    height: content.height + 2 * pad - (msg.sticker ? 0 : 2)
+                                    height: content.height + 2 * pad - (msg.sticker || msg.page ? 0 : 2)
                                     radius: 14
-                                    color: msg.sticker ? "transparent" : (msg.fromMe ? t.outBubble : t.raised)
-                                    border.width: root.flashId === msg.msgId ? 2 : 0
+                                    color: msg.sticker || msg.page ? "transparent" : (msg.fromMe ? t.outBubble : t.raised)
+                                    border.width: root.flashId === msg.msgId && !msg.page ? 2 : 0
                                     border.color: t.accent
 
                                     // the corner pointing at the sender is sharp on the first bubble of a run
                                     Rectangle {
-                                        visible: msg.first && !msg.sticker
+                                        visible: msg.first && !msg.sticker && !msg.page
                                         width: 14; height: 14
                                         x: msg.fromMe ? parent.width - width : 0
                                         color: parent.color
@@ -1174,10 +1253,11 @@ ApplicationWindow {
                                     Column {
                                         id: content
                                         x: bubble.pad
-                                        y: bubble.pad - (msg.sticker ? 0 : 2)
-                                        spacing: 5
-                                        width: Math.max(sender.visible ? Math.min(sender.implicitWidth, msgList.maxBubble) : 0,
-                                                        quote.visible ? Math.min(Math.max(quoteNameText.implicitWidth, quoteBody.implicitWidth) + 22 + (quoteThumbBox.visible ? 54 : 0), msgList.maxBubble) : 0,
+                                        y: bubble.pad - (msg.sticker || msg.page ? 0 : 2)
+                                        spacing: msg.page ? 4 : 5
+                                        width: Math.max(sender.visible ? Math.min(sender.implicitWidth, msg.maxW) : 0,
+                                                        runHead.visible ? Math.min(runHead.implicitWidth, msg.maxW) : 0,
+                                                        quote.visible ? Math.min(Math.max(quoteNameText.implicitWidth, quoteBody.implicitWidth) + 22 + (quoteThumbBox.visible ? 54 : 0), msg.maxW) : 0,
                                                         mediaBox.visible ? mediaBox.width : 0,
                                                         docCard.visible ? docCard.width : 0,
                                                         linkCard.visible ? linkCard.width : 0,
@@ -1186,6 +1266,27 @@ ApplicationWindow {
                                                         deletedText.visible ? deletedText.implicitWidth : 0,
                                                         meta.visible && !meta.overlay ? meta.implicitWidth : 0,
                                                         fwdLabel.visible ? fwdLabel.implicitWidth : 0)
+
+                                        // page layout: name and time open each run
+                                        Row {
+                                            id: runHead
+                                            visible: msg.page && msg.first
+                                            spacing: 8
+                                            Text {
+                                                text: msg.fromMe ? "You" : msg.senderName
+                                                color: msg.fromMe ? t.accent : root.nameInk(msg.senderColor)
+                                                font.pixelSize: 14; font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                                width: Math.min(implicitWidth, msg.maxW - 60)
+                                            }
+                                            Text { text: msg.time; color: t.text3; font.pixelSize: 12; anchors.baseline: parent.children[0].baseline }
+                                            Icon {
+                                                visible: msg.fromMe && !msg.deleted
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                name: msg.status === 0 ? "check" : "checks"; size: 14
+                                                tint: msg.status === 2 ? t.read : t.text3
+                                            }
+                                        }
 
                                         Row {
                                             id: fwdLabel
@@ -1197,13 +1298,13 @@ ApplicationWindow {
 
                                         Text {
                                             id: sender
-                                            visible: msg.showSender && !msg.sticker
+                                            visible: msg.showSender && !msg.sticker && !msg.page
                                             text: msg.senderName
-                                            color: msg.senderColor
+                                            color: root.nameInk(msg.senderColor)
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
-                                            width: Math.min(implicitWidth, msgList.maxBubble)
+                                            width: Math.min(implicitWidth, msg.maxW)
                                         }
 
                                         // quoted message
@@ -1213,7 +1314,7 @@ ApplicationWindow {
                                             width: parent.width
                                             height: Math.max(quoteCol.height + 12, quoteThumbBox.visible ? 56 : 0)
                                             radius: 8
-                                            color: msg.fromMe ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
+                                            color: msg.fromMe && !msg.page ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
                                             clip: true
                                             Rectangle { width: 4; height: parent.height; color: msg.quoteColor }
                                             Column {
@@ -1222,7 +1323,7 @@ ApplicationWindow {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: parent.width - 18 - (quoteThumbBox.visible ? 54 : 0)
                                                 spacing: 1
-                                                Text { id: quoteNameText; text: msg.quoteName; color: msg.quoteColor; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
+                                                Text { id: quoteNameText; text: msg.quoteName; color: root.nameInk(msg.quoteColor); font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
                                                 Text { id: quoteBody; text: msg.quoteText; color: t.text2; font.pixelSize: 13; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap; width: parent.width; textFormat: Text.PlainText }
                                             }
                                             Image {
@@ -1252,9 +1353,13 @@ ApplicationWindow {
                                         Item {
                                             id: mediaBox
                                             visible: msg.visualMedia
-                                            width: msg.sticker ? 170 : Math.min(330, msgList.maxBubble)
+                                            readonly property real maxH: msg.page ? 380 : 440
+                                            // page layout: wide pictures use the column, tall ones keep their shape
+                                            width: msg.sticker ? 170 : !msg.page ? Math.min(330, msg.maxW)
+                                                 : img.status === Image.Ready && img.implicitHeight > 0
+                                                   ? Math.min(480, msg.maxW, maxH * img.implicitWidth / img.implicitHeight) : Math.min(480, msg.maxW)
                                             height: msg.sticker ? 170 : (img.status === Image.Ready && img.implicitWidth > 0
-                                                    ? Math.min(width * img.implicitHeight / img.implicitWidth, 440) : width * 0.62)
+                                                    ? Math.min(width * img.implicitHeight / img.implicitWidth, maxH) : width * 0.62)
                                             Rectangle {
                                                 anchors.fill: parent; radius: 10
                                                 color: t.field
@@ -1329,7 +1434,7 @@ ApplicationWindow {
                                                     background: Rectangle {
                                                         x: seek.leftPadding; y: seek.topPadding + seek.availableHeight / 2 - 2
                                                         width: seek.availableWidth; height: 4; radius: 2
-                                                        color: msg.fromMe ? Qt.rgba(1, 1, 1, 0.18) : t.line
+                                                        color: msg.fromMe && !msg.page ? Qt.rgba(1, 1, 1, 0.18) : t.line
                                                         Rectangle { width: seek.visualPosition * parent.width; height: 4; radius: 2; color: t.accent }
                                                     }
                                                     handle: Rectangle {
@@ -1367,11 +1472,11 @@ ApplicationWindow {
                                         Rectangle {
                                             id: docCard
                                             visible: msg.kind === "document" && !msg.deleted
-                                            width: Math.min(320, msgList.maxBubble)
+                                            width: Math.min(320, msg.maxW)
                                             height: docCol.height
                                             radius: 10
                                             clip: true
-                                            color: msg.fromMe ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
+                                            color: msg.fromMe && !msg.page ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
                                             readonly property string icon: root.fileIcon(msg.fileName)
                                             Column {
                                                 id: docCol
@@ -1487,7 +1592,7 @@ ApplicationWindow {
                                             id: textBody
                                             readonly property string shown: msg.kind === "document" ? msg.body.split("<br>").slice(1).join("<br>") : msg.body
                                             visible: shown !== "" && !msg.deleted
-                                            width: Math.min(measure.implicitWidth + 2, msgList.maxBubble)
+                                            width: Math.min(measure.implicitWidth + 2, msg.maxW)
                                             text: "<style>a { color: " + t.link + "; text-decoration: none; }</style>" + shown
                                             textFormat: TextEdit.RichText
                                             wrapMode: TextEdit.Wrap
@@ -1508,11 +1613,11 @@ ApplicationWindow {
                                             // big picture for videos and wide images, a square thumb otherwise
                                             readonly property bool big: msg.linkImage !== "" && (msg.linkVideo ||
                                                     lImg.status === Image.Ready && lImg.implicitWidth >= 400 && lImg.implicitWidth >= lImg.implicitHeight * 1.3)
-                                            width: Math.min(big ? 360 : 340, msgList.maxBubble)
+                                            width: Math.min(big ? 360 : 340, msg.maxW)
                                             height: lCol.height
                                             radius: 10
                                             clip: true
-                                            color: msg.fromMe ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
+                                            color: msg.fromMe && !msg.page ? Qt.rgba(0, 0, 0, t.dark ? 0.22 : 0.06) : t.field
                                             Rectangle { width: 3; height: parent.height; color: t.accent; visible: !linkCard.big }
                                             Column {
                                                 id: lCol
@@ -1595,14 +1700,14 @@ ApplicationWindow {
                                         Row {
                                             id: meta
                                             // over images without caption, the time floats on the picture
-                                            readonly property bool overlay: msg.mediaOnly && !msg.sticker
-                                            anchors.right: parent.right
+                                            readonly property bool overlay: msg.mediaOnly && !msg.sticker && !msg.page
+                                            anchors.right: msg.page ? undefined : parent.right
                                             spacing: 3
-                                            visible: !msg.sticker && !overlay
-                                            Text { visible: msg.edited && !msg.deleted; text: "edited ·"; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
-                                            Text { text: msg.time; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                                            visible: msg.page ? msg.edited && !msg.deleted : !msg.sticker && !overlay
+                                            Text { visible: msg.edited && !msg.deleted; text: msg.page ? "edited" : "edited ·"; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                                            Text { visible: !msg.page; text: msg.time; color: t.text3; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
                                             Icon {
-                                                visible: msg.fromMe && !msg.deleted
+                                                visible: msg.fromMe && !msg.deleted && !msg.page
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 name: msg.status === 0 ? "check" : "checks"
                                                 size: 15
@@ -1613,7 +1718,7 @@ ApplicationWindow {
 
                                     // time on top of caption-less images / stickers
                                     Rectangle {
-                                        visible: msg.mediaOnly || msg.sticker
+                                        visible: (msg.mediaOnly || msg.sticker) && !msg.page
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
                                         anchors.margins: 10
@@ -1640,7 +1745,7 @@ ApplicationWindow {
                                         visible: bubbleHover.hovered && !msg.deleted
                                         anchors.top: parent.top
                                         anchors.topMargin: 2
-                                        x: msg.fromMe ? -width - 4 : parent.width + 4
+                                        x: msg.page ? row.width - bubble.x - width - 20 : msg.fromMe ? -width - 4 : parent.width + 4
                                         size: 30; iconSize: 16; iconName: "down"
                                         tip: "Reply, react, …"
                                         onClicked: msg.menu()
@@ -1652,8 +1757,8 @@ ApplicationWindow {
                                     id: reactionPill
                                     visible: msg.reactions !== "" && !msg.deleted
                                     anchors.top: bubble.bottom
-                                    anchors.topMargin: -6
-                                    x: msg.fromMe ? bubble.x + bubble.width - width - 10 : bubble.x + 10
+                                    anchors.topMargin: msg.page ? 4 : -6
+                                    x: msg.page ? bubble.x : msg.fromMe ? bubble.x + bubble.width - width - 10 : bubble.x + 10
                                     height: 26
                                     width: reactText.implicitWidth + 16
                                     radius: 13
@@ -4154,7 +4259,7 @@ ApplicationWindow {
                         ToolTip.text: root.attachments.length > 1 ? "Send " + root.attachments.length + " files" : "Send"
                         ToolTip.delay: 500
                         background: Rectangle { radius: 23; color: edSend.hovered ? Qt.lighter(t.accent, 1.1) : t.accent }
-                        contentItem: Item { Icon { anchors.centerIn: parent; name: "send"; size: 20; tint: "white" } }
+                        contentItem: Item { Icon { anchors.centerIn: parent; name: "send"; size: 20; tint: t.accentFg } }
                         onClicked: editor.send()
                     }
                 }
