@@ -100,3 +100,33 @@ func TestRenderEditsKeepsExtension(t *testing.T) {
 		t.Error("empty()")
 	}
 }
+
+func TestRenderBanner(t *testing.T) {
+	dir := t.TempDir()
+	cover := filepath.Join(dir, "cover.png")
+	img := qt.NewQImage3(128, 128, qt.QImage__Format_RGB32)
+	img.Fill2(qt.Red)
+	if !img.Save2(cover, "PNG") {
+		t.Fatal("save cover")
+	}
+	img.Delete()
+	tr := track{"Dinosaur Jr.", "Blowin’ Up", "There Near", cover}
+	if d := os.Getenv("WHATSUP_BANNER_COVER"); d != "" {
+		tr.Cover = d
+	}
+	out, err := renderBanner(tr, filepath.Join(dir, "np"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := qt.NewQImage8(out)
+	defer got.Delete()
+	if got.Width() != bannerW || got.Height() != bannerH {
+		t.Fatalf("banner is %dx%d", got.Width(), got.Height())
+	}
+	if r, g, b := pixel(t, got, bannerPad+20, bannerH/2); r < 200 || g > 60 || b > 60 {
+		t.Errorf("cover pixel = %d,%d,%d, want red", r, g, b)
+	}
+	if d := os.Getenv("WHATSUP_BANNER_OUT"); d != "" {
+		os.Rename(out, d)
+	}
+}

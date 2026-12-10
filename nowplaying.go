@@ -16,10 +16,16 @@ const melodyBus = "org.mpris.MediaPlayer2.melody"
 
 func isNowPlaying(text string) bool { return strings.EqualFold(text, "/np") }
 
-func melodyNowPlaying() (text, cover string, err error) {
+// track is what Melody reports as playing.
+type track struct{ Artist, Title, Album, Cover string }
+
+// Text is the one-line form, used as the message when there's no banner.
+func (t track) Text() string { return formatNowPlaying(t.Artist, t.Title, t.Album) }
+
+func melodyNowPlaying() (track, error) {
 	conn, err := dbus.SessionBus()
 	if err != nil {
-		return "", "", err
+		return track{}, err
 	}
 	obj := conn.Object(melodyBus, "/org/mpris/MediaPlayer2")
 	get := func(name string) (dbus.Variant, error) {
@@ -37,14 +43,14 @@ func melodyNowPlaying() (text, cover string, err error) {
 	}
 	status, err := get("PlaybackStatus")
 	if err != nil {
-		return "", "", errors.New("Melody isn't running")
+		return track{}, errors.New("Melody isn't running")
 	}
 	if s, _ := status.Value().(string); s == "Stopped" {
-		return "", "", errors.New("nothing is playing in Melody")
+		return track{}, errors.New("nothing is playing in Melody")
 	}
 	mv, err := get("Metadata")
 	if err != nil {
-		return "", "", err
+		return track{}, err
 	}
 	meta, _ := mv.Value().(map[string]dbus.Variant)
 	str := func(k string) string {
@@ -56,11 +62,11 @@ func melodyNowPlaying() (text, cover string, err error) {
 		}
 		return ""
 	}
-	np := formatNowPlaying(str("xesam:artist"), str("xesam:title"), str("xesam:album"))
-	if np == "" {
-		return "", "", errors.New("nothing is playing in Melody")
+	t := track{str("xesam:artist"), str("xesam:title"), str("xesam:album"), localCover(str("mpris:artUrl"))}
+	if t.Text() == "" {
+		return track{}, errors.New("nothing is playing in Melody")
 	}
-	return np, localCover(str("mpris:artUrl")), nil
+	return t, nil
 }
 
 // localCover gives the cover's path when it is a local file; a remote art URL

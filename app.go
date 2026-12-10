@@ -252,14 +252,17 @@ func (a *App) command(cmd, x, y, z string) {
 		text := strings.TrimSpace(x)
 		if isNowPlaying(text) && chat != "" {
 			a.async("Now playing", func() error {
-				np, cover, err := melodyNowPlaying()
+				t, err := melodyNowPlaying()
 				if err != nil {
 					return err
 				}
-				if cover != "" {
-					return a.wa.SendFile(chat, cover, np, y)
+				if t.Cover != "" {
+					if banner, err := renderBanner(t, filepath.Join(a.cacheDir, "nowplaying")); err == nil {
+						defer os.Remove(banner) // sending keeps its own copy
+						return a.wa.SendFile(chat, banner, "", y)
+					}
 				}
-				return a.wa.SendText(chat, np, y, false)
+				return a.wa.SendText(chat, t.Text(), y, false)
 			})
 		} else if text != "" && chat != "" {
 			a.async("Send", func() error { return a.wa.SendText(chat, text, y, z != "nopreview") })
