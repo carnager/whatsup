@@ -54,22 +54,38 @@ func melodyNowPlaying() (string, error) {
 		}
 		return ""
 	}
-	np := formatNowPlaying(str("xesam:artist"), str("xesam:title"))
+	np := formatNowPlaying(str("xesam:artist"), str("xesam:title"), str("xesam:album"))
 	if np == "" {
 		return "", errors.New("nothing is playing in Melody")
 	}
 	return np, nil
 }
 
-// formatNowPlaying gives "np: Artist – Title" on one line.
-func formatNowPlaying(artist, title string) string {
+// formatNowPlaying gives one line like
+// `🎶 Listening to *Artist* – _Title_ (from album "Album")`, using WhatsApp's
+// own bold and italic so it stands out from ordinary chatter.
+func formatNowPlaying(artist, title, album string) string {
 	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	artist, title = oneLine(artist), oneLine(title)
+	artist, title, album = oneLine(artist), oneLine(title), oneLine(album)
 	if title == "" {
 		return ""
 	}
-	if artist == "" {
-		return "np: " + title
+	s := "🎶 Listening to "
+	if artist != "" {
+		s += wrapMarker(artist, "*") + " – "
 	}
-	return "np: " + artist + " – " + title
+	s += wrapMarker(title, "_")
+	if album != "" {
+		s += ` (from album "` + album + `")`
+	}
+	return s
+}
+
+// wrapMarker formats s with a WhatsApp marker, unless s already contains that
+// marker, which would end the formatting early and show stray characters.
+func wrapMarker(s, m string) string {
+	if strings.Contains(s, m) {
+		return s
+	}
+	return m + s + m
 }

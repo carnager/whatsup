@@ -33,14 +33,16 @@ func TestNormalizeNumber(t *testing.T) {
 }
 
 func TestFormatNowPlaying(t *testing.T) {
-	for _, c := range []struct{ artist, title, want string }{
-		{"Artist", "Title", "np: Artist – Title"},
-		{"", "Title", "np: Title"},
-		{"A, B", "Two\nLines ", "np: A, B – Two Lines"},
-		{"Artist", "", ""},
+	for _, c := range []struct{ artist, title, album, want string }{
+		{"Dinosaur Jr.", "Blowin’ Up", "There Near", `🎶 Listening to *Dinosaur Jr.* – _Blowin’ Up_ (from album "There Near")`},
+		{"Artist", "Title", "", "🎶 Listening to *Artist* – _Title_"},
+		{"", "Title", "", "🎶 Listening to _Title_"},
+		{"A, B", "Two\nLines ", " Al\tbum ", `🎶 Listening to *A, B* – _Two Lines_ (from album "Al bum")`},
+		{"*NSYNC", "Bye_Bye", "", "🎶 Listening to *NSYNC – Bye_Bye"},
+		{"Artist", "", "Album", ""},
 	} {
-		if got := formatNowPlaying(c.artist, c.title); got != c.want {
-			t.Errorf("formatNowPlaying(%q, %q) = %q, want %q", c.artist, c.title, got, c.want)
+		if got := formatNowPlaying(c.artist, c.title, c.album); got != c.want {
+			t.Errorf("formatNowPlaying(%q, %q, %q) = %q, want %q", c.artist, c.title, c.album, got, c.want)
 		}
 	}
 	if !isNowPlaying("/NP") || isNowPlaying("/np now") || isNowPlaying("np") {
