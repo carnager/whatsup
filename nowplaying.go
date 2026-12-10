@@ -2,22 +2,24 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 )
 
-// "/np" sends what Melody is playing. Only Melody is asked, so a video in a
+// "/np" sends what Melody is playing: the album cover with a caption, or just
+// the caption when there is no local cover. Only Melody is asked, so a video in a
 // browser tab can never end up in a chat.
 const melodyBus = "org.mpris.MediaPlayer2.melody"
 
 func isNowPlaying(text string) bool { return strings.EqualFold(text, "/np") }
 
-func melodyNowPlaying() (string, error) {
+func melodyNowPlaying() (text, cover string, err error) {
 	conn, err := dbus.SessionBus()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	obj := conn.Object(melodyBus, "/org/mpris/MediaPlayer2")
 	get := func(name string) (dbus.Variant, error) {
@@ -35,14 +37,14 @@ func melodyNowPlaying() (string, error) {
 	}
 	status, err := get("PlaybackStatus")
 	if err != nil {
-		return "", errors.New("Melody isn't running")
+		return "", "", errors.New("Melody isn't running")
 	}
 	if s, _ := status.Value().(string); s == "Stopped" {
-		return "", errors.New("nothing is playing in Melody")
+		return "", "", errors.New("nothing is playing in Melody")
 	}
 	mv, err := get("Metadata")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	meta, _ := mv.Value().(map[string]dbus.Variant)
 	str := func(k string) string {
@@ -56,9 +58,22 @@ func melodyNowPlaying() (string, error) {
 	}
 	np := formatNowPlaying(str("xesam:artist"), str("xesam:title"), str("xesam:album"))
 	if np == "" {
-		return "", errors.New("nothing is playing in Melody")
+		return "", "", errors.New("nothing is playing in Melody")
 	}
-	return np, nil
+	return np, localCover(str("mpris:artUrl")), nil
+}
+
+// localCover gives the cover's path when it is a local file; a remote art URL
+// is never fetched.
+func localCover(artURL string) string {
+	if !strings.HasPrefix(artURL, "file://") {
+		return ""
+	}
+	p := localPath(artURL)
+	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return p
 }
 
 // formatNowPlaying gives one line like

@@ -252,9 +252,12 @@ func (a *App) command(cmd, x, y, z string) {
 		text := strings.TrimSpace(x)
 		if isNowPlaying(text) && chat != "" {
 			a.async("Now playing", func() error {
-				np, err := melodyNowPlaying()
+				np, cover, err := melodyNowPlaying()
 				if err != nil {
 					return err
+				}
+				if cover != "" {
+					return a.wa.SendFile(chat, cover, np, y)
 				}
 				return a.wa.SendText(chat, np, y, false)
 			})

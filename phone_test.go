@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestNormalizeNumber(t *testing.T) {
 	const de = "4915112345678"
@@ -65,6 +70,21 @@ func TestPhoneQuery(t *testing.T) {
 		got, ok := phoneQuery(c.in)
 		if got != c.want || ok != c.ok {
 			t.Errorf("phoneQuery(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestLocalCover(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "cover 1.png")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := localCover("file://" + strings.ReplaceAll(f, " ", "%20")); got != f {
+		t.Errorf("localCover = %q, want %q", got, f)
+	}
+	for _, u := range []string{"", "https://example.com/cover.png", "file:///nonexistent/cover.png", "file://" + filepath.Dir(f)} {
+		if got := localCover(u); got != "" {
+			t.Errorf("localCover(%q) = %q, want empty", u, got)
 		}
 	}
 }
