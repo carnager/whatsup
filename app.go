@@ -226,6 +226,38 @@ func localPath(u string) string {
 	return u
 }
 
+// clipboardFiles returns file:// URLs for local files on the clipboard, or
+// saves a clipboard image to cacheDir and returns its file:// URL.
+func clipboardFiles(md *qt.QMimeData, imgFn func() *qt.QImage, cacheDir string) []string {
+	if md == nil {
+		return nil
+	}
+	if md.HasUrls() {
+		var out []string
+		urls := md.Urls()
+		for i := range urls {
+			if !urls[i].IsLocalFile() {
+				continue
+			}
+			p := urls[i].ToLocalFile()
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				out = append(out, qt.QUrl_FromLocalFile(p).ToString())
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if md.HasImage() {
+		img := imgFn()
+		p := filepath.Join(cacheDir, fmt.Sprintf("paste_%d.png", time.Now().UnixNano()))
+		if img != nil && !img.IsNull() && img.Save(p) {
+			return []string{qt.QUrl_FromLocalFile(p).ToString()}
+		}
+	}
+	return nil
+}
+
 func (a *App) command(cmd, x, y, z string) {
 	chat := a.current
 	switch cmd {
@@ -494,16 +526,13 @@ func (a *App) command(cmd, x, y, z string) {
 		})
 	case "copy":
 		qt.QGuiApplication_Clipboard().SetText(x)
-	case "paste": // image on clipboard -> temp file, reported back synchronously
-		a.set("pastedFile", "")
-		md := qt.QGuiApplication_Clipboard().MimeData()
-		if md != nil && md.HasImage() {
-			img := qt.QGuiApplication_Clipboard().Image()
-			p := filepath.Join(a.cacheDir, fmt.Sprintf("paste_%d.png", time.Now().UnixNano()))
-			if img != nil && !img.IsNull() && img.Save(p) {
-				a.set("pastedFile", "file://"+p)
-			}
-		}
+	case "paste": // clipboard files or image -> file:// URLs joined by "\n", reported synchronously
+		files := clipboardFiles(
+			qt.QGuiApplication_Clipboard().MimeData(),
+			func() *qt.QImage { return qt.QGuiApplication_Clipboard().Image() },
+			a.cacheDir,
+		)
+		a.set("pastedFiles", strings.Join(files, "\n"))
 	case "link":
 		qt.QDesktopServices_OpenUrl(qt.NewQUrl3(x))
 	case "search":

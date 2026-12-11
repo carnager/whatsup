@@ -59,7 +59,7 @@ ApplicationWindow {
     property bool showArchived: false
     property int totalUnread: 0
     property var emojiGroups: []
-    property string pastedFile: ""
+    property string pastedFiles: ""
     property string exactEmoji: ""
     property int raiseRequest: 0
     property string searchText: search.text
@@ -540,6 +540,12 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Shift+Down"; onActivated: chatList.stepUnread(1) }
     Shortcut { sequence: "Alt+Shift+Up"; onActivated: chatList.stepUnread(-1) }
     Shortcut { sequence: "Ctrl+E"; onActivated: emojiPicker.toggle(false, "") }
+    Shortcut {
+        sequences: [StandardKey.Paste]
+        enabled: root.currentJid !== "" && !editor.opened && !viewer.opened && !switcher.opened && !imageDialog.opened && !forwardPicker.opened && !emojiPicker.visible
+                 && !composer.activeFocus && !search.activeFocus && !findField.activeFocus
+        onActivated: root.pasteAttachments()
+    }
 
     // ================================================================ helpers
     // ---- drafts
@@ -614,13 +620,23 @@ ApplicationWindow {
         }
         statusText = "Quoted message is not loaded"
     }
+    function pasteAttachments() {
+        if (currentJid === "" || editId !== "") return false
+        call("paste")
+        if (pastedFiles === "") return false
+        addAttachments(pastedFiles.split("\n"))
+        return true
+    }
     function addAttachments(urls) {
+        if (!urls || urls.length === 0) return
         var list = attachments.slice()
         for (var i = 0; i < urls.length; i++) {
             var u = urls[i].toString()
+            if (u === "") continue
             list.push(u)
             if (fileIcon(u) === "video" && attachFrames[u] === undefined) call("attachFrame", u)
         }
+        if (list.length === attachments.length) return
         var first = -1
         for (var j = attachments.length; j < list.length; j++)
             if (first < 0 && fileIcon(list[j]) === "image") first = j
@@ -2328,9 +2344,8 @@ ApplicationWindow {
                                             if (event.key === Qt.Key_Up && text === "" && root.attachments.length === 0) {
                                                 event.accepted = root.editLastOwn(); return
                                             }
-                                            if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
-                                                root.call("paste")
-                                                if (root.pastedFile !== "") { root.addAttachments([root.pastedFile]); event.accepted = true }
+                                            if (event.matches(StandardKey.Paste) && root.pasteAttachments()) {
+                                                event.accepted = true; return
                                             }
                                         }
                                     }
@@ -3947,6 +3962,7 @@ ApplicationWindow {
 
         Shortcut { sequences: [StandardKey.Undo]; enabled: editor.opened && !caption.activeFocus && !textIn.visible; onActivated: editor.undo() }
         Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; enabled: editor.opened && !caption.activeFocus && !textIn.visible; onActivated: editor.redo() }
+        Shortcut { sequences: [StandardKey.Paste]; enabled: editor.opened && !caption.activeFocus && !textIn.visible; onActivated: root.pasteAttachments() }
         Shortcut {
             sequence: "Escape"
             enabled: editor.opened
@@ -4464,59 +4480,81 @@ ApplicationWindow {
                 anchors.bottomMargin: 18
                 spacing: 14
 
-                Row {
+                Flickable {
+                    id: thumbStrip
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 8
-                    Repeater {
-                        model: root.attachments
-                        Rectangle {
-                            id: th
-                            required property string modelData
-                            required property int index
-                            readonly property string type: root.fileIcon(modelData)
-                            width: 58; height: 58; radius: 10
-                            color: editor.chrome
-                            border.width: editor.cur === index ? 2 : 0
-                            border.color: t.accent
-                            Icon { anchors.centerIn: parent; visible: thImg.status !== Image.Ready; name: th.type; size: 22; tint: editor.ink2 }
-                            Image {
-                                id: thImg
-                                anchors.fill: parent
-                                anchors.margins: editor.cur === th.index ? 3 : 0
-                                source: th.type === "image" ? th.modelData : (root.attachFrames[th.modelData] || "")
-                                sourceSize.height: 116
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                autoTransform: true
-                                layer.enabled: true
-                                layer.smooth: true
-                            }
-                            HoverHandler { id: thHover }
-                            TapHandler { onTapped: editor.select(th.index) }
+                    width: Math.min(contentWidth, parent.width - 40)
+                    height: 70
+                    contentWidth: thumbRow.width + 12
+                    contentHeight: height
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    function ensureCurrent() {
+                        var maxX = Math.max(0, contentWidth - width)
+                        var x = editor.cur * 66
+                        if (x < contentX) contentX = x
+                        else if (x + 70 > contentX + width) contentX = Math.min(maxX, x + 70 - width)
+                    }
+                    Connections {
+                        target: editor
+                        function onCurChanged() { Qt.callLater(thumbStrip.ensureCurrent) }
+                    }
+                    Row {
+                        id: thumbRow
+                        x: 6; y: 6
+                        spacing: 8
+                        Repeater {
+                            model: root.attachments
                             Rectangle {
-                                visible: thHover.hovered
-                                anchors.right: parent.right; anchors.top: parent.top
-                                anchors.margins: -6
-                                width: 22; height: 22; radius: 11
-                                color: thx.hovered ? "#000" : Qt.rgba(0, 0, 0, 0.75)
-                                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
-                                Icon { anchors.centerIn: parent; name: "x"; size: 12; tint: "white" }
-                                HoverHandler { id: thx; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: editor.remove(th.index) }
+                                id: th
+                                required property string modelData
+                                required property int index
+                                readonly property string type: root.fileIcon(modelData)
+                                width: 58; height: 58; radius: 10
+                                color: editor.chrome
+                                border.width: editor.cur === index ? 2 : 0
+                                border.color: t.accent
+                                Icon { anchors.centerIn: parent; visible: thImg.status !== Image.Ready; name: th.type; size: 22; tint: editor.ink2 }
+                                Image {
+                                    id: thImg
+                                    anchors.fill: parent
+                                    anchors.margins: editor.cur === th.index ? 3 : 0
+                                    source: th.type === "image" ? th.modelData : (root.attachFrames[th.modelData] || "")
+                                    sourceSize.height: 116
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    autoTransform: true
+                                    layer.enabled: true
+                                    layer.smooth: true
+                                }
+                                HoverHandler { id: thHover }
+                                TapHandler { onTapped: editor.select(th.index) }
+                                Rectangle {
+                                    visible: thHover.hovered
+                                    anchors.right: parent.right; anchors.top: parent.top
+                                    anchors.margins: -6
+                                    width: 22; height: 22; radius: 11
+                                    color: thx.hovered ? "#000" : Qt.rgba(0, 0, 0, 0.75)
+                                    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
+                                    Icon { anchors.centerIn: parent; name: "x"; size: 12; tint: "white" }
+                                    HoverHandler { id: thx; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: editor.remove(th.index) }
+                                }
                             }
                         }
-                    }
-                    AbstractButton {
-                        id: addMore
-                        width: 58; height: 58
-                        hoverEnabled: true
-                        focusPolicy: Qt.NoFocus
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Add files"
-                        ToolTip.delay: 500
-                        background: Rectangle { radius: 10; color: "transparent"; border.width: 1.5; border.color: addMore.hovered ? editor.ink : editor.ink2 }
-                        contentItem: Item { Icon { anchors.centerIn: parent; name: "plus"; size: 22; tint: addMore.hovered ? editor.ink : editor.ink2 } }
-                        onClicked: root.pickFiles()
+                        AbstractButton {
+                            id: addMore
+                            width: 58; height: 58
+                            hoverEnabled: true
+                            focusPolicy: Qt.NoFocus
+                            ToolTip.visible: hovered
+                            ToolTip.text: "Add files (or drop / paste them)"
+                            ToolTip.delay: 500
+                            background: Rectangle { radius: 10; color: "transparent"; border.width: 1.5; border.color: addMore.hovered ? editor.ink : editor.ink2 }
+                            contentItem: Item { Icon { anchors.centerIn: parent; name: "plus"; size: 22; tint: addMore.hovered ? editor.ink : editor.ink2 } }
+                            onClicked: root.pickFiles()
+                        }
                     }
                 }
 
@@ -4545,6 +4583,9 @@ ApplicationWindow {
                             verticalAlignment: TextInput.AlignVCenter
                             Keys.onReturnPressed: editor.send()
                             Keys.onEnterPressed: editor.send()
+                            Keys.onPressed: (event) => {
+                                if (event.matches(StandardKey.Paste) && root.pasteAttachments()) event.accepted = true
+                            }
                         }
                     }
                     AbstractButton {
@@ -4560,6 +4601,28 @@ ApplicationWindow {
                         background: Rectangle { radius: 23; color: edSend.hovered ? Qt.lighter(t.accent, 1.1) : t.accent }
                         contentItem: Item { Icon { anchors.centerIn: parent; name: "send"; size: 20; tint: t.accentFg } }
                         onClicked: editor.send()
+                    }
+                }
+            }
+
+            DropArea {
+                id: edDrop
+                anchors.fill: parent
+                onEntered: (d) => { if (!d.hasUrls) d.accepted = false }
+                onDropped: (d) => { if (d.hasUrls) root.addAttachments(d.urls) }
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    visible: edDrop.containsDrag
+                    radius: 18
+                    color: Qt.rgba(t.accent.r, t.accent.g, t.accent.b, 0.14)
+                    border.width: 2
+                    border.color: t.accent
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "clip"; size: 34; tint: t.accent }
+                        Text { text: "Drop files to add"; color: t.accent; font.pixelSize: 18; font.weight: Font.DemiBold }
                     }
                 }
             }
