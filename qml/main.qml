@@ -3627,7 +3627,7 @@ ApplicationWindow {
         property string topType: "artists"
         property string period: "7d"
         property string pillMode: "now"
-        property string grid: "3x3"
+        property string collageGrid: "3x3"
         property bool titles: true
         property bool plays: false
 
@@ -3636,7 +3636,6 @@ ApplicationWindow {
         property string localUrl: ""
         property string badgeUrl: ""
         property string error: ""
-        property bool syncing: false
 
         readonly property var kinds: [
             {id: "now-playing", label: "Now playing"},
@@ -3698,39 +3697,37 @@ ApplicationWindow {
 
         function openWith(args) {
             mdCaption.text = ""
-            error = ""
-            localUrl = ""
-            badgeUrl = ""
-            loading = false
+            musicDialog.error = ""
+            musicDialog.localUrl = ""
+            musicDialog.badgeUrl = ""
+            musicDialog.loading = false
             root.call("musicDiaryOpen", args || "")
             open()
         }
         function profileDisplay() {
-            if (user === "") return baseUrl !== "https://scrobble.mooned.de" ? baseUrl : ""
-            if (baseUrl !== "https://scrobble.mooned.de") return baseUrl + "/u/" + user
-            return user
+            if (musicDialog.user === "") return musicDialog.baseUrl !== "https://scrobble.mooned.de" ? musicDialog.baseUrl : ""
+            if (musicDialog.baseUrl !== "https://scrobble.mooned.de") return musicDialog.baseUrl + "/u/" + musicDialog.user
+            return musicDialog.user
         }
         function loadState(json) {
             var d = JSON.parse(json)
-            syncing = true
-            baseUrl = d.baseUrl || "https://scrobble.mooned.de"
-            user = d.user || ""
-            kind = d.kind || "now-playing"
-            theme = d.theme || "dark"
-            accent = d.accent || ""
-            borderOn = d.border !== false
-            badgeWidth = d.width || 440
-            rowLimit = d.limit || 5
-            topType = d.topType || "artists"
-            period = d.period || "7d"
-            pillMode = d.mode || "now"
-            grid = d.grid || "3x3"
-            titles = d.titles !== false
-            plays = !!d.plays
-            syncing = false
-            editingProfile = user === ""
-            mdProfileField.text = profileDisplay()
-            if (editingProfile) {
+            musicDialog.baseUrl = d.baseUrl || "https://scrobble.mooned.de"
+            musicDialog.user = d.user || ""
+            musicDialog.kind = d.kind || "now-playing"
+            musicDialog.theme = d.theme || "dark"
+            musicDialog.accent = d.accent || ""
+            musicDialog.borderOn = d.border !== false
+            musicDialog.badgeWidth = d.width || 440
+            musicDialog.rowLimit = d.limit || 5
+            musicDialog.topType = d.topType || "artists"
+            musicDialog.period = d.period || "7d"
+            musicDialog.pillMode = d.mode || "now"
+            musicDialog.collageGrid = d.grid || "3x3"
+            musicDialog.titles = d.titles !== false
+            musicDialog.plays = !!d.plays
+            musicDialog.editingProfile = musicDialog.user === ""
+            mdProfileField.text = musicDialog.profileDisplay()
+            if (musicDialog.editingProfile) {
                 mdProfileField.forceActiveFocus()
                 mdProfileField.cursorPosition = mdProfileField.length
             } else {
@@ -3739,29 +3736,29 @@ ApplicationWindow {
         }
         function loadPreview(json) {
             var p = JSON.parse(json)
-            loading = !!p.loading
-            badgeUrl = p.badgeUrl || ""
-            error = p.error || ""
-            if (p.localUrl) localUrl = p.localUrl
-            else if (!loading && error !== "") localUrl = ""
+            musicDialog.loading = !!p.loading
+            musicDialog.badgeUrl = p.badgeUrl || ""
+            musicDialog.error = p.error || ""
+            if (p.localUrl) musicDialog.localUrl = p.localUrl
+            else if (!musicDialog.loading && musicDialog.error !== "") musicDialog.localUrl = ""
         }
         function refresh() {
-            if (syncing || user === "") return
+            if (musicDialog.user === "") return
             root.call("musicDiaryPreview", JSON.stringify({
-                baseUrl: baseUrl,
-                user: user,
-                kind: kind,
-                theme: theme,
-                accent: accent,
-                border: borderOn,
-                width: badgeWidth,
-                limit: rowLimit,
-                topType: topType,
-                period: period,
-                mode: pillMode,
-                grid: grid,
-                titles: titles,
-                plays: plays
+                baseUrl: musicDialog.baseUrl,
+                user: musicDialog.user,
+                kind: musicDialog.kind,
+                theme: musicDialog.theme,
+                accent: musicDialog.accent,
+                border: musicDialog.borderOn,
+                width: musicDialog.badgeWidth,
+                limit: musicDialog.rowLimit,
+                topType: musicDialog.topType,
+                period: musicDialog.period,
+                mode: musicDialog.pillMode,
+                grid: musicDialog.collageGrid,
+                titles: musicDialog.titles,
+                plays: musicDialog.plays
             }))
         }
         function saveProfile() {
@@ -4061,8 +4058,8 @@ ApplicationWindow {
                             Chip {
                                 required property var modelData
                                 text: modelData.label
-                                active: musicDialog.grid === modelData.id
-                                onClicked: { musicDialog.grid = modelData.id; musicDialog.refresh() }
+                                active: musicDialog.collageGrid === modelData.id
+                                onClicked: { musicDialog.collageGrid = modelData.id; musicDialog.refresh() }
                             }
                         }
                         Chip {
@@ -4147,7 +4144,7 @@ ApplicationWindow {
                         Repeater {
                             model: musicDialog.accents
                             AbstractButton {
-                                id: sw
+                                id: mdSwatch
                                 required property var modelData
                                 readonly property bool selected: musicDialog.accent === modelData.id
                                 implicitWidth: 24; implicitHeight: 24
@@ -4159,11 +4156,11 @@ ApplicationWindow {
                                 background: Rectangle {
                                     radius: 12
                                     color: "transparent"
-                                    border.width: sw.selected ? 2 : 0
+                                    border.width: mdSwatch.selected ? 2 : 0
                                     border.color: t.text
                                     Rectangle {
                                         anchors.centerIn: parent
-                                        width: sw.selected ? 16 : 18
+                                        width: mdSwatch.selected ? 16 : 18
                                         height: width
                                         radius: width / 2
                                         color: modelData.color
