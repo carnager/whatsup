@@ -3892,7 +3892,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: "Fetches public badges from " + musicDialog.baseUrl + " (enable Public profile in musicdiary Settings)."
                     color: t.text3
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                     wrapMode: Text.WordWrap
                 }
             }
@@ -4220,7 +4220,7 @@ ApplicationWindow {
                         color: t.text
                         selectionColor: t.accent
                         selectedTextColor: t.accentFg
-                        font.pixelSize: 13.5
+                        font.pixelSize: 14
                         leftPadding: 14; rightPadding: 14
                         background: null
                         selectByMouse: true
@@ -4263,7 +4263,7 @@ ApplicationWindow {
                     contentItem: Text {
                         text: "Send"
                         color: musicDialog.canSend ? t.accentFg : t.text3
-                        font.pixelSize: 13.5; font.weight: Font.DemiBold
+                        font.pixelSize: 14; font.weight: Font.DemiBold
                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                     }
                     onClicked: musicDialog.sendBadge()
