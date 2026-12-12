@@ -2303,12 +2303,65 @@ ApplicationWindow {
                                         rightPadding: 4
                                         selectByMouse: true
 
-                                        // :shortcode completion
+                                        // :shortcode and /command completion
                                         property string token: ""
+                                        property var slashMatches: []
+                                        property bool slashDismissed: false
+                                        readonly property var slashCommands: [
+                                            { cmd: "/image", args: "[prompt]", desc: "Generate an image with AI", icon: "sparkles", hasArgs: true, aliases: [] },
+                                            { cmd: "/music", args: "[kind] [period]", desc: "Send a MusicDiary badge", icon: "music", hasArgs: true, aliases: ["musicdiary", "md"] },
+                                            { cmd: "/np",    args: "", desc: "Send now playing from Melody", icon: "music", hasArgs: false, aliases: ["nowplaying"] }
+                                        ]
+                                        function updateSlash() {
+                                            if (slashDismissed || root.editId !== "" || root.attachments.length > 0) {
+                                                slashMatches = []
+                                                return
+                                            }
+                                            var m = text.match(/^\/([a-z]*)$/i)
+                                            if (!m || cursorPosition !== text.length) {
+                                                slashMatches = []
+                                                return
+                                            }
+                                            var q = m[1].toLowerCase()
+                                            var exact = [], loose = []
+                                            for (var i = 0; i < slashCommands.length; i++) {
+                                                var c = slashCommands[i]
+                                                var name = c.cmd.substring(1)
+                                                var hit = q === "" || name.indexOf(q) === 0
+                                                if (!hit) {
+                                                    for (var j = 0; j < c.aliases.length; j++) {
+                                                        if (c.aliases[j].indexOf(q) === 0) { hit = true; break }
+                                                    }
+                                                }
+                                                if (hit) exact.push(c)
+                                                else if (c.desc.toLowerCase().indexOf(q) >= 0) loose.push(c)
+                                            }
+                                            slashMatches = exact.concat(loose)
+                                            slashList.currentIndex = 0
+                                        }
+                                        function acceptSlash(i, run) {
+                                            var item = slashMatches[i]
+                                            if (!item) return
+                                            slashDismissed = true
+                                            slashMatches = []
+                                            if (run) {
+                                                text = item.cmd
+                                                root.send()
+                                            } else {
+                                                text = item.cmd + (item.hasArgs ? " " : "")
+                                                cursorPosition = text.length
+                                            }
+                                        }
                                         onTextChanged: {
                                             draftTimer.restart()
-                                            if (text !== "" && root.editId === "") root.call("typing")
+                                            if (text !== "" && !text.startsWith("/") && root.editId === "") root.call("typing")
                                             linkTimer.restart()
+                                            slashDismissed = false
+                                            updateSlash()
+                                            if (slashMatches.length > 0) {
+                                                if (token !== "") { token = ""; root.call("complete", "") }
+                                                return
+                                            }
                                             var before = text.substring(0, cursorPosition)
                                             var full = before.match(/(^|\s):([a-z0-9_+\-]+):$/i)
                                             if (full) {
@@ -2339,8 +2392,18 @@ ApplicationWindow {
                                             root.call("emojiUse", e)
                                         }
                                         readonly property bool completing: token !== "" && completion.count > 0
+                                        readonly property bool slashCompleting: !slashDismissed && slashMatches.length > 0 && root.editId === "" && root.attachments.length === 0
 
                                         Keys.onPressed: (event) => {
+                                            if (slashCompleting) {
+                                                if (event.key === Qt.Key_Down) { slashList.currentIndex = (slashList.currentIndex + 1) % slashList.count; event.accepted = true; return }
+                                                if (event.key === Qt.Key_Up) { slashList.currentIndex = (slashList.currentIndex - 1 + slashList.count) % slashList.count; event.accepted = true; return }
+                                                if (event.key === Qt.Key_Tab) { acceptSlash(slashList.currentIndex, false); event.accepted = true; return }
+                                                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                                    acceptSlash(slashList.currentIndex, true); event.accepted = true; return
+                                                }
+                                                if (event.key === Qt.Key_Escape) { slashDismissed = true; slashMatches = []; event.accepted = true; return }
+                                            }
                                             if (completing) {
                                                 if (event.key === Qt.Key_Down) { completion.currentIndex = Math.min(completion.count - 1, completion.currentIndex + 1); event.accepted = true; return }
                                                 if (event.key === Qt.Key_Up) { completion.currentIndex = Math.max(0, completion.currentIndex - 1); event.accepted = true; return }
@@ -2364,6 +2427,94 @@ ApplicationWindow {
                                             if (event.matches(StandardKey.Paste) && root.pasteAttachments()) {
                                                 event.accepted = true; return
                                             }
+                                        }
+                                    }
+                                }
+
+                                // /command completion popup
+                                Rectangle {
+                                    visible: composer.slashCompleting
+                                    anchors.bottom: parent.top
+                                    anchors.bottomMargin: 8
+                                    x: 40
+                                    width: Math.min(400, parent.width - 48)
+                                    height: slashList.count * 52 + 10
+                                    radius: 12
+                                    color: t.raised
+                                    border.width: 1
+                                    border.color: t.line
+                                    ListView {
+                                        id: slashList
+                                        anchors.fill: parent
+                                        anchors.margins: 5
+                                        model: composer.slashMatches
+                                        interactive: false
+                                        delegate: Rectangle {
+                                            id: sRow
+                                            required property int index
+                                            required property var modelData
+                                            width: ListView.view.width
+                                            height: 52
+                                            radius: 8
+                                            readonly property bool current: index === slashList.currentIndex
+                                            color: current ? t.accentSoft : (sHover.hovered ? t.raisedHover : "transparent")
+                                            HoverHandler { id: sHover; cursorShape: Qt.PointingHandCursor }
+                                            Rectangle {
+                                                visible: sRow.current
+                                                width: 3; height: 24; radius: 1.5
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                color: t.accent
+                                            }
+                                            Rectangle {
+                                                id: sIcon
+                                                x: 12; anchors.verticalCenter: parent.verticalCenter
+                                                width: 32; height: 32; radius: 8
+                                                color: sRow.current ? t.accent : t.field
+                                                Icon { anchors.centerIn: parent; name: sRow.modelData.icon; size: 16; tint: sRow.current ? t.accentFg : t.text2 }
+                                            }
+                                            Column {
+                                                anchors.left: sIcon.right; anchors.leftMargin: 10
+                                                anchors.right: sHint.visible ? sHint.left : parent.right
+                                                anchors.rightMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 1
+                                                Row {
+                                                    spacing: 6
+                                                    Text {
+                                                        text: sRow.modelData.cmd
+                                                        color: sRow.current ? t.accent : t.text
+                                                        font.family: "JetBrains Mono, Fira Code, DejaVu Sans Mono, monospace"
+                                                        font.pixelSize: 13
+                                                        font.weight: Font.DemiBold
+                                                    }
+                                                    Text {
+                                                        visible: sRow.modelData.args !== ""
+                                                        text: sRow.modelData.args
+                                                        color: t.text3
+                                                        font.family: "JetBrains Mono, Fira Code, DejaVu Sans Mono, monospace"
+                                                        font.pixelSize: 12
+                                                    }
+                                                }
+                                                Text {
+                                                    width: parent.width
+                                                    text: sRow.modelData.desc
+                                                    color: t.text2
+                                                    font.pixelSize: 12
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                            Text {
+                                                id: sHint
+                                                visible: sRow.current
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 10
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "Tab ↹ · ↵"
+                                                color: t.accent
+                                                font.pixelSize: 11
+                                                opacity: 0.85
+                                            }
+                                            TapHandler { onTapped: composer.acceptSlash(sRow.index, true) }
                                         }
                                     }
                                 }
