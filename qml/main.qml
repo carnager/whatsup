@@ -72,6 +72,8 @@ ApplicationWindow {
     property string viewerReady: ""
     property string imageSkills: ""                  // JSON from Go for the /image dialog
     property string imageResult: ""                  // generated file url, or "!error"
+    property string musicDiaryState: ""              // JSON config from Go for /music dialog
+    property string musicDiaryPreview: ""            // JSON preview state from Go for /music dialog
     property string blurReady: ""                    // "url\nx,y,w,h\npatch url" from Go
     onBlurReadyChanged: {
         var f = blurReady.split("\n")
@@ -666,6 +668,12 @@ ApplicationWindow {
         var img = text.match(/^\/image(?:\s+([\s\S]*))?$/i)
         if (img && attachments.length === 0) {
             imageDialog.openWith(img[1] || "")
+            composer.text = ""
+            return
+        }
+        var md = text.match(/^\/(?:music|musicdiary|md)(?:\s+([\s\S]*))?$/i)
+        if (md && attachments.length === 0) {
+            musicDialog.openWith(md[1] || "")
             composer.text = ""
             return
         }
@@ -2255,6 +2263,15 @@ ApplicationWindow {
                                     onClicked: emojiPicker.toggle(false, "")
                                 }
                                 IconButton {
+                                    id: musicBtn
+                                    anchors.right: attachBtn.left
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 4
+                                    iconName: "music"; tip: "MusicDiary badge (/music)"
+                                    tint: musicDialog.visible ? t.accent : t.text2
+                                    onClicked: musicDialog.openWith("")
+                                }
+                                IconButton {
                                     id: attachBtn
                                     anchors.right: parent.right
                                     anchors.rightMargin: 4
@@ -2266,7 +2283,7 @@ ApplicationWindow {
 
                                 ScrollView {
                                     anchors.left: emojiBtn.right
-                                    anchors.right: attachBtn.left
+                                    anchors.right: musicBtn.left
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
                                     TextArea {
@@ -3591,6 +3608,665 @@ ApplicationWindow {
                     background: Rectangle { radius: 18; color: genBtn.ready ? (genBtn.hovered ? Qt.lighter(t.accent, 1.1) : t.accent) : t.field }
                     contentItem: Text { text: "Generate"; color: genBtn.ready ? t.accentFg : t.text3; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     onClicked: imageDialog.generate()
+                }
+            }
+        }
+    }
+
+    // ---- /music: pick and send a live badge from a public musicdiary profile
+    Popup {
+        id: musicDialog
+        property string baseUrl: "https://scrobble.mooned.de"
+        property string user: ""
+        property string kind: "now-playing"
+        property string theme: "dark"
+        property string accent: ""
+        property bool borderOn: true
+        property int badgeWidth: 440
+        property int rowLimit: 5
+        property string topType: "artists"
+        property string period: "7d"
+        property string pillMode: "now"
+        property string grid: "3x3"
+        property bool titles: true
+        property bool plays: false
+
+        property bool editingProfile: false
+        property bool loading: false
+        property string localUrl: ""
+        property string badgeUrl: ""
+        property string error: ""
+        property bool syncing: false
+
+        readonly property var kinds: [
+            {id: "now-playing", label: "Now playing"},
+            {id: "recent",      label: "Recent"},
+            {id: "top",         label: "Top charts"},
+            {id: "stats",       label: "Stats"},
+            {id: "pill",        label: "Pill"},
+            {id: "collage",     label: "Collage"}
+        ]
+        readonly property var topTypes: [
+            {id: "artists", label: "Artists"},
+            {id: "albums",  label: "Albums"},
+            {id: "tracks",  label: "Tracks"}
+        ]
+        readonly property var pillModes: [
+            {id: "now",        label: "Now playing"},
+            {id: "scrobbles",  label: "Scrobbles"},
+            {id: "top-artist", label: "Top artist"},
+            {id: "top-album",  label: "Top album"}
+        ]
+        readonly property var periods: [
+            {id: "7d",    label: "7d"},
+            {id: "30d",   label: "30d"},
+            {id: "90d",   label: "90d"},
+            {id: "365d",  label: "365d"},
+            {id: "week",  label: "This week"},
+            {id: "month", label: "This month"},
+            {id: "year",  label: "This year"},
+            {id: "all",   label: "All time"}
+        ]
+        readonly property var grids: [
+            {id: "3x3", label: "3×3"},
+            {id: "4x4", label: "4×4"},
+            {id: "5x5", label: "5×5"},
+            {id: "5x1", label: "5×1"},
+            {id: "4x2", label: "4×2"}
+        ]
+        readonly property var themes: [
+            {id: "dark",        label: "Dark"},
+            {id: "light",       label: "Light"},
+            {id: "transparent", label: "Transparent"}
+        ]
+        readonly property var accents: [
+            {id: "",       color: "#ff6f4e", label: "Default"},
+            {id: "4fd1b2", color: "#4fd1b2", label: "Mint"},
+            {id: "6b9eff", color: "#6b9eff", label: "Blue"},
+            {id: "c084fc", color: "#c084fc", label: "Violet"},
+            {id: "f59e0b", color: "#f59e0b", label: "Amber"},
+            {id: "ff4f7b", color: "#ff4f7b", label: "Rose"}
+        ]
+        readonly property var widths: [360, 440, 540, 640]
+        readonly property var limits: [3, 5, 8, 10]
+
+        readonly property bool isCollage: kind === "collage"
+        readonly property bool isPill: kind === "pill"
+        readonly property bool showPeriod: kind === "top" || kind === "stats" || isCollage || (isPill && pillMode !== "now")
+        readonly property bool showLimit: kind === "recent" || kind === "top"
+        readonly property bool canSend: localUrl !== "" && !loading && root.currentJid !== ""
+
+        function openWith(args) {
+            mdCaption.text = ""
+            error = ""
+            localUrl = ""
+            badgeUrl = ""
+            loading = false
+            root.call("musicDiaryOpen", args || "")
+            open()
+        }
+        function profileDisplay() {
+            if (user === "") return baseUrl !== "https://scrobble.mooned.de" ? baseUrl : ""
+            if (baseUrl !== "https://scrobble.mooned.de") return baseUrl + "/u/" + user
+            return user
+        }
+        function loadState(json) {
+            var d = JSON.parse(json)
+            syncing = true
+            baseUrl = d.baseUrl || "https://scrobble.mooned.de"
+            user = d.user || ""
+            kind = d.kind || "now-playing"
+            theme = d.theme || "dark"
+            accent = d.accent || ""
+            borderOn = d.border !== false
+            badgeWidth = d.width || 440
+            rowLimit = d.limit || 5
+            topType = d.topType || "artists"
+            period = d.period || "7d"
+            pillMode = d.mode || "now"
+            grid = d.grid || "3x3"
+            titles = d.titles !== false
+            plays = !!d.plays
+            syncing = false
+            editingProfile = user === ""
+            mdProfileField.text = profileDisplay()
+            if (editingProfile) {
+                mdProfileField.forceActiveFocus()
+                mdProfileField.cursorPosition = mdProfileField.length
+            } else {
+                mdCaption.forceActiveFocus()
+            }
+        }
+        function loadPreview(json) {
+            var p = JSON.parse(json)
+            loading = !!p.loading
+            badgeUrl = p.badgeUrl || ""
+            error = p.error || ""
+            if (p.localUrl) localUrl = p.localUrl
+            else if (!loading && error !== "") localUrl = ""
+        }
+        function refresh() {
+            if (syncing || user === "") return
+            root.call("musicDiaryPreview", JSON.stringify({
+                baseUrl: baseUrl,
+                user: user,
+                kind: kind,
+                theme: theme,
+                accent: accent,
+                border: borderOn,
+                width: badgeWidth,
+                limit: rowLimit,
+                topType: topType,
+                period: period,
+                mode: pillMode,
+                grid: grid,
+                titles: titles,
+                plays: plays
+            }))
+        }
+        function saveProfile() {
+            root.call("musicDiaryProfile", mdProfileField.text.trim())
+        }
+        function sendBadge() {
+            if (!canSend) return
+            var url = localUrl
+            var cap = mdCaption.text.trim()
+            var rep = root.replyId
+            close()
+            root.call("sendFile", url, cap, rep)
+            root.cancelCompose()
+            msgList.scrollToEnd()
+        }
+        function attachBadge() {
+            if (localUrl === "" || loading) return
+            var url = localUrl
+            close()
+            root.addAttachments([url])
+        }
+
+        Connections {
+            target: root
+            function onMusicDiaryStateChanged() { if (root.musicDiaryState !== "") musicDialog.loadState(root.musicDiaryState) }
+            function onMusicDiaryPreviewChanged() { if (root.musicDiaryPreview !== "") musicDialog.loadPreview(root.musicDiaryPreview) }
+        }
+
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(540, root.width - 32)
+        modal: true
+        padding: 0
+        background: Rectangle { radius: 16; color: t.raised; border.width: 1; border.color: t.line }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.5) }
+        onClosed: {
+            root.call("musicDiaryCancel")
+            if (!editor.opened && root.currentJid !== "") composer.forceActiveFocus()
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 0
+
+            // header
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 58
+                Layout.leftMargin: 10
+                Layout.rightMargin: 14
+                spacing: 6
+                IconButton { iconName: "x"; onClicked: musicDialog.close() }
+                Text { Layout.fillWidth: true; text: "MusicDiary badge"; color: t.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+                Chip {
+                    text: musicDialog.user !== "" ? "@" + musicDialog.user : "Set profile"
+                    active: musicDialog.editingProfile || musicDialog.user === ""
+                    onClicked: {
+                        musicDialog.editingProfile = !musicDialog.editingProfile
+                        if (musicDialog.editingProfile) {
+                            mdProfileField.text = musicDialog.profileDisplay()
+                            mdProfileField.forceActiveFocus()
+                            mdProfileField.selectAll()
+                        }
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.text: musicDialog.user !== "" ? musicDialog.baseUrl + "/u/" + musicDialog.user : "Set musicdiary username or profile URL"
+                    ToolTip.delay: 500
+                }
+                IconButton {
+                    visible: musicDialog.user !== ""
+                    iconName: "reset"; tip: "Refresh badge"
+                    enabled: !musicDialog.loading
+                    opacity: enabled ? 1 : 0.45
+                    onClicked: musicDialog.refresh()
+                }
+            }
+
+            // profile setup / editor
+            ColumnLayout {
+                visible: musicDialog.editingProfile || musicDialog.user === ""
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                Layout.bottomMargin: 12
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        radius: 10
+                        color: t.dark ? t.bg : t.field
+                        border.width: mdProfileField.activeFocus ? 1.5 : 1
+                        border.color: mdProfileField.activeFocus ? t.accent : t.line
+                        TextField {
+                            id: mdProfileField
+                            anchors.fill: parent
+                            placeholderText: "Username or profile URL (scrobble.mooned.de/u/name)"
+                            placeholderTextColor: t.text3
+                            color: t.text
+                            selectionColor: t.accent
+                            selectedTextColor: t.accentFg
+                            font.pixelSize: 13
+                            leftPadding: 12; rightPadding: 12
+                            background: null
+                            selectByMouse: true
+                            onAccepted: musicDialog.saveProfile()
+                        }
+                    }
+                    AbstractButton {
+                        id: mdSaveBtn
+                        implicitWidth: 74; implicitHeight: 38
+                        hoverEnabled: true
+                        enabled: mdProfileField.text.trim() !== ""
+                        background: Rectangle {
+                            radius: 10
+                            color: mdSaveBtn.enabled ? (mdSaveBtn.hovered ? Qt.lighter(t.accent, 1.1) : t.accent) : t.field
+                        }
+                        contentItem: Text {
+                            text: "Save"
+                            color: mdSaveBtn.enabled ? t.accentFg : t.text3
+                            font.pixelSize: 13; font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: musicDialog.saveProfile()
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Fetches public badges from " + musicDialog.baseUrl + " (enable Public profile in musicdiary Settings)."
+                    color: t.text3
+                    font.pixelSize: 11.5
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            // scrollable preview + options
+            Flickable {
+                id: mdScroll
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(mdBody.implicitHeight, Math.max(220, root.height - 230))
+                contentWidth: width
+                contentHeight: mdBody.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                WheelScroll { flick: mdScroll }
+
+                ColumnLayout {
+                    id: mdBody
+                    width: mdScroll.width
+                    spacing: 0
+
+                    // live preview
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 20
+                        Layout.preferredHeight: {
+                            if (musicDialog.localUrl !== "" && mdPreviewImg.status === Image.Ready)
+                                return Math.max(92, Math.min(260, Math.round(mdPreviewImg.implicitHeight * Math.min(1, (width - 28) / Math.max(1, mdPreviewImg.implicitWidth))) + 28))
+                            return 116
+                        }
+                        radius: 12
+                        color: t.dark ? t.bg : t.field
+                        border.width: 1
+                        border.color: t.line
+                        clip: true
+
+                        Image {
+                            id: mdPreviewImg
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            source: musicDialog.localUrl
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            mipmap: true
+                            cache: false
+                            visible: musicDialog.localUrl !== "" && musicDialog.error === ""
+                            opacity: musicDialog.loading ? 0.45 : 1
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            width: parent.width - 40
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 13
+                            visible: musicDialog.error !== "" || (musicDialog.localUrl === "" && (musicDialog.loading || musicDialog.user === ""))
+                            color: musicDialog.error !== "" ? t.danger : t.text3
+                            text: musicDialog.error !== "" ? musicDialog.error
+                                : musicDialog.loading ? "Loading badge…"
+                                : "Set your musicdiary username above to preview badges."
+                        }
+
+                        Rectangle {
+                            visible: musicDialog.loading && musicDialog.localUrl !== ""
+                            anchors.top: parent.top; anchors.right: parent.right
+                            anchors.margins: 8
+                            radius: 10
+                            color: Qt.rgba(0, 0, 0, 0.55)
+                            implicitWidth: mdLoadLbl.implicitWidth + 16
+                            implicitHeight: 22
+                            Text {
+                                id: mdLoadLbl
+                                anchors.centerIn: parent
+                                text: "Updating…"
+                                color: "#ffffff"
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        IconButton {
+                            visible: musicDialog.badgeUrl !== ""
+                            anchors.right: parent.right; anchors.bottom: parent.bottom
+                            anchors.margins: 4
+                            size: 30; iconSize: 15
+                            iconName: "copy"; tip: "Copy badge URL"
+                            onClicked: {
+                                root.call("copy", musicDialog.badgeUrl)
+                                root.statusText = "Badge URL copied"
+                            }
+                        }
+                    }
+
+                    // badge kind
+                    Text { Layout.leftMargin: 20; Layout.topMargin: 14; text: "Badge"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.kinds
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.kind === modelData.id
+                                onClicked: {
+                                    if (musicDialog.kind === modelData.id) return
+                                    musicDialog.kind = modelData.id
+                                    if (modelData.id === "stats" && musicDialog.period === "7d") musicDialog.period = "all"
+                                    musicDialog.refresh()
+                                }
+                            }
+                        }
+                    }
+
+                    // top chart type
+                    Text { visible: musicDialog.kind === "top"; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Chart"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: musicDialog.kind === "top"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.topTypes
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.topType === modelData.id
+                                onClicked: { musicDialog.topType = modelData.id; musicDialog.refresh() }
+                            }
+                        }
+                    }
+
+                    // pill content
+                    Text { visible: musicDialog.isPill; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Content"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: musicDialog.isPill
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.pillModes
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.pillMode === modelData.id
+                                onClicked: {
+                                    musicDialog.pillMode = modelData.id
+                                    if (modelData.id === "scrobbles" && musicDialog.period === "7d") musicDialog.period = "all"
+                                    musicDialog.refresh()
+                                }
+                            }
+                        }
+                    }
+
+                    // collage grid & labels
+                    Text { visible: musicDialog.isCollage; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Grid"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: musicDialog.isCollage
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.grids
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.grid === modelData.id
+                                onClicked: { musicDialog.grid = modelData.id; musicDialog.refresh() }
+                            }
+                        }
+                        Chip {
+                            text: "Titles"
+                            active: musicDialog.titles
+                            onClicked: { musicDialog.titles = !musicDialog.titles; musicDialog.refresh() }
+                        }
+                        Chip {
+                            text: "Plays"
+                            active: musicDialog.plays
+                            onClicked: { musicDialog.plays = !musicDialog.plays; musicDialog.refresh() }
+                        }
+                    }
+
+                    // period
+                    Text { visible: musicDialog.showPeriod; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Period"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: musicDialog.showPeriod
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.periods
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.period === modelData.id
+                                onClicked: { musicDialog.period = modelData.id; musicDialog.refresh() }
+                            }
+                        }
+                    }
+
+                    // rows (recent / top)
+                    Text { visible: musicDialog.showLimit; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Rows"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: musicDialog.showLimit
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.limits
+                            Chip {
+                                required property var modelData
+                                text: modelData + " items"
+                                active: musicDialog.rowLimit === modelData
+                                onClicked: { musicDialog.rowLimit = modelData; musicDialog.refresh() }
+                            }
+                        }
+                    }
+
+                    // theme, border & accent (non-collage)
+                    Text { visible: !musicDialog.isCollage; Layout.leftMargin: 20; Layout.topMargin: 12; text: "Style"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; bottomPadding: 6 }
+                    Flow {
+                        visible: !musicDialog.isCollage
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20
+                        spacing: 6
+                        Repeater {
+                            model: musicDialog.themes
+                            Chip {
+                                required property var modelData
+                                text: modelData.label
+                                active: musicDialog.theme === modelData.id
+                                onClicked: { musicDialog.theme = modelData.id; musicDialog.refresh() }
+                            }
+                        }
+                        Chip {
+                            visible: !musicDialog.isPill
+                            text: "Border"
+                            active: musicDialog.borderOn
+                            onClicked: { musicDialog.borderOn = !musicDialog.borderOn; musicDialog.refresh() }
+                        }
+                    }
+
+                    // accent color swatches (non-collage)
+                    RowLayout {
+                        visible: !musicDialog.isCollage
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20; Layout.topMargin: 10
+                        spacing: 8
+                        Text { text: "Accent"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium }
+                        Repeater {
+                            model: musicDialog.accents
+                            AbstractButton {
+                                id: sw
+                                required property var modelData
+                                readonly property bool selected: musicDialog.accent === modelData.id
+                                implicitWidth: 24; implicitHeight: 24
+                                hoverEnabled: true
+                                focusPolicy: Qt.NoFocus
+                                ToolTip.visible: hovered
+                                ToolTip.text: modelData.label
+                                ToolTip.delay: 400
+                                background: Rectangle {
+                                    radius: 12
+                                    color: "transparent"
+                                    border.width: sw.selected ? 2 : 0
+                                    border.color: t.text
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: sw.selected ? 16 : 18
+                                        height: width
+                                        radius: width / 2
+                                        color: modelData.color
+                                    }
+                                }
+                                onClicked: { musicDialog.accent = modelData.id; musicDialog.refresh() }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // width (non-collage, non-pill)
+                    RowLayout {
+                        visible: !musicDialog.isCollage && !musicDialog.isPill
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20; Layout.rightMargin: 20; Layout.topMargin: 10
+                        spacing: 6
+                        Text { text: "Width"; color: t.text3; font.pixelSize: 12; font.weight: Font.Medium; Layout.rightMargin: 2 }
+                        Repeater {
+                            model: musicDialog.widths
+                            Chip {
+                                required property var modelData
+                                text: modelData + "px"
+                                active: musicDialog.badgeWidth === modelData
+                                onClicked: { musicDialog.badgeWidth = modelData; musicDialog.refresh() }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    Item { Layout.preferredHeight: 8 }
+                }
+            }
+
+            // footer: caption + attach + send
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                Layout.leftMargin: 20
+                spacing: 8
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    radius: 18
+                    color: t.dark ? t.bg : t.field
+                    border.width: mdCaption.activeFocus ? 1.5 : 1
+                    border.color: mdCaption.activeFocus ? t.accent : t.line
+                    TextField {
+                        id: mdCaption
+                        anchors.fill: parent
+                        placeholderText: "Add a caption…"
+                        placeholderTextColor: t.text3
+                        color: t.text
+                        selectionColor: t.accent
+                        selectedTextColor: t.accentFg
+                        font.pixelSize: 13.5
+                        leftPadding: 14; rightPadding: 14
+                        background: null
+                        selectByMouse: true
+                        onAccepted: musicDialog.sendBadge()
+                    }
+                }
+
+                AbstractButton {
+                    id: mdAttachBtn
+                    readonly property bool ready: musicDialog.localUrl !== "" && !musicDialog.loading
+                    implicitWidth: 78; implicitHeight: 36
+                    hoverEnabled: true
+                    enabled: ready
+                    ToolTip.visible: hovered && ready
+                    ToolTip.text: "Attach to edit or send with other files"
+                    ToolTip.delay: 500
+                    background: Rectangle {
+                        radius: 18
+                        color: mdAttachBtn.ready ? (mdAttachBtn.hovered ? t.raisedHover : t.field) : t.field
+                        border.width: 1; border.color: t.line
+                    }
+                    contentItem: Text {
+                        text: "Attach"
+                        color: mdAttachBtn.ready ? t.text : t.text3
+                        font.pixelSize: 13; font.weight: Font.Medium
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: musicDialog.attachBadge()
+                }
+
+                AbstractButton {
+                    id: mdSendBtn
+                    implicitWidth: 88; implicitHeight: 36
+                    hoverEnabled: true
+                    enabled: musicDialog.canSend
+                    background: Rectangle {
+                        radius: 18
+                        color: musicDialog.canSend ? (mdSendBtn.hovered ? Qt.lighter(t.accent, 1.1) : t.accent) : t.field
+                    }
+                    contentItem: Text {
+                        text: "Send"
+                        color: musicDialog.canSend ? t.accentFg : t.text3
+                        font.pixelSize: 13.5; font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: musicDialog.sendBadge()
                 }
             }
         }

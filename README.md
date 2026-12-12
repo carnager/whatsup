@@ -22,6 +22,9 @@ It links to your phone like WhatsApp Web does: scan the QR code under
 - Start a chat by typing a phone number into the search, in any common notation; numbers
   without a country code are taken as national to your own
 - `/np` sends what [Melody](https://github.com/carnager/melody-music) is playing
+- `/music` (or the music button in the composer) sends live badges from a public
+  [musicdiary](https://github.com/carnager/musicdiary) profile: now playing, recent tracks,
+  top charts, stats, micro pill and album collages, with live preview and theme/period options
 - `/image` generates a picture from one of your image skills: a folder in `~/Skills` with a
   `SKILL.md` (instructions) and reference images. It uses your ChatGPT or Google plan through
   the [Codex](https://github.com/openai/codex) or Antigravity CLI if installed, or the OpenAI /

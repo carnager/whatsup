@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"html"
@@ -73,6 +74,8 @@ type App struct {
 	muteAll      bool
 	edits        map[string]string // attachment url -> editor operations (JSON)
 	genCancel    func()
+	mdCancel     func()
+	mdSeq        int
 	soundN       int
 	soundAt      time.Time
 
@@ -357,6 +360,51 @@ func (a *App) command(cmd, x, y, z string) {
 			a.genCancel()
 			a.genCancel = nil
 		}
+	case "musicDiaryOpen": // x = optional args from /music -> musicDiaryState + live preview
+		cfg := loadMusicDiaryConfig(a.store)
+		if strings.TrimSpace(x) != "" {
+			cfg = parseMusicDiaryArgs(x, cfg)
+			saveMusicDiaryConfig(a.store, cfg)
+		}
+		b, _ := json.Marshal(cfg)
+		a.set("musicDiaryState", "")
+		a.set("musicDiaryState", string(b))
+		a.previewMusicDiary(cfg)
+	case "musicDiaryProfile": // x = username or profile URL
+		cfg := loadMusicDiaryConfig(a.store)
+		base, user, err := parseMusicDiaryProfile(x, cfg.BaseURL)
+		if base != "" {
+			cfg.BaseURL = base
+		}
+		if err != nil {
+			if base != "" {
+				saveMusicDiaryConfig(a.store, cfg)
+				b, _ := json.Marshal(cfg)
+				a.set("musicDiaryState", "")
+				a.set("musicDiaryState", string(b))
+			}
+			a.setMusicDiaryPreview(false, "", "", err.Error())
+			return
+		}
+		cfg.User = user
+		saveMusicDiaryConfig(a.store, cfg)
+		b, _ := json.Marshal(cfg)
+		a.set("musicDiaryState", "")
+		a.set("musicDiaryState", string(b))
+		a.previewMusicDiary(cfg)
+	case "musicDiaryPreview": // x = MusicDiaryConfig JSON
+		cfg := loadMusicDiaryConfig(a.store)
+		if x != "" {
+			_ = json.Unmarshal([]byte(x), &cfg)
+		}
+		cfg = normalizeMusicDiaryConfig(cfg)
+		saveMusicDiaryConfig(a.store, cfg)
+		a.previewMusicDiary(cfg)
+	case "musicDiaryCancel":
+		if a.mdCancel != nil {
+			a.mdCancel()
+			a.mdCancel = nil
+		}
 	case "blurPreview": // x = picture url, y = "x,y,w,h" -> blurReady = "url\nrect\npatch url" (patch "" on failure)
 		var r []float64
 		for _, f := range strings.Split(y, ",") {
@@ -632,6 +680,58 @@ func (a *App) command(cmd, x, y, z string) {
 	case "exact": // ":code:" typed completely -> resolve synchronously
 		a.set("exactEmoji", a.emoji.Exact(x))
 	}
+}
+
+func (a *App) setMusicDiaryPreview(loading bool, localURL, badgeURL, errMsg string) {
+	b, _ := json.Marshal(map[string]any{
+		"loading":  loading,
+		"localUrl": localURL,
+		"badgeUrl": badgeURL,
+		"error":    errMsg,
+	})
+	a.set("musicDiaryPreview", "")
+	a.set("musicDiaryPreview", string(b))
+}
+
+func (a *App) previewMusicDiary(cfg MusicDiaryConfig) {
+	if a.mdCancel != nil {
+		a.mdCancel()
+		a.mdCancel = nil
+	}
+	a.mdSeq++
+	seq := a.mdSeq
+
+	badgeURL, err := musicDiaryBadgeURL(cfg)
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, errMusicDiaryUserRequired) {
+			msg = ""
+		}
+		a.setMusicDiaryPreview(false, "", "", msg)
+		return
+	}
+
+	a.setMusicDiaryPreview(true, "", badgeURL, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	a.mdCancel = cancel
+	go func() {
+		p, err := fetchMusicDiaryBadge(ctx, badgeURL, filepath.Join(a.cacheDir, "musicdiary"))
+		if ctx.Err() != nil {
+			return
+		}
+		localURL, errMsg := "", ""
+		if err != nil {
+			errMsg = err.Error()
+		} else {
+			localURL = qt.QUrl_FromLocalFile(p).ToString()
+		}
+		mainthread.Start(func() {
+			if seq != a.mdSeq {
+				return
+			}
+			a.setMusicDiaryPreview(false, localURL, badgeURL, errMsg)
+		})
+	}()
 }
 
 // EnableTray creates the tray icon; when it exists, closing the window hides it.
